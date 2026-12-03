@@ -1,0 +1,3617 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ChronoStudy — Planificateur Pomodoro &amp; To-Do List</title>
+    <link id="dynamicFavicon" rel="icon" type="image/png" href="">
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class'
+        };
+    </script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            user-select: none;
+        }
+        /* Autoriser la sélection de texte dans les inputs */
+        input, textarea {
+            user-select: text;
+        }
+        /* Scrollbars personnalisées */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        .dark ::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        .dark ::-webkit-scrollbar-thumb {
+            background: #334155;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        /* Hauteur stricte d'un créneau de 15 minutes = 32px */
+        .slot-row {
+            height: 32px;
+        }
+        .drag-over-slot {
+            background-color: rgba(99, 102, 241, 0.24) !important;
+            box-shadow: inset 0 2px 0 0 #4f46e5, inset 0 -1px 0 0 #4f46e5 !important;
+        }
+        /* Pendant un Drag & Drop, les tâches déjà placées laissent passer le curseur vers les créneaux de 15 min en dessous */
+        body.is-dragging .scheduled-item {
+            pointer-events: none !important;
+            opacity: 0.85;
+        }
+        .scheduled-item {
+            transition: box-shadow 0.15s ease, transform 0.1s ease, top 0.15s ease;
+        }
+        .scheduled-item:hover {
+            z-index: 30 !important;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.2), 0 4px 6px -2px rgba(0, 0, 0, 0.1);
+        }
+        /* Champ numérique compact pour la priorité des modules */
+        .priority-input::-webkit-inner-spin-button,
+        .priority-input::-webkit-outer-spin-button {
+            opacity: 0.6;
+        }
+        .priority-input:hover::-webkit-inner-spin-button,
+        .priority-input:hover::-webkit-outer-spin-button {
+            opacity: 1;
+        }
+        /* Masquer la scrollbar pour le défilement horizontal des pilules de modules */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        /* Animation fluide du menu déroulant des tâches (Objectifs de la semaine) */
+        .weekly-dropdown-enter {
+            animation: slideDownFade 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        @keyframes slideDownFade {
+            from {
+                opacity: 0;
+                transform: translateY(-6px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        /* Indicateurs visuels pour la réorganisation interne des tâches */
+        .task-reorder-over-top {
+            border-top: 2px solid #4f46e5 !important;
+        }
+        .task-reorder-over-bottom {
+            border-bottom: 2px solid #4f46e5 !important;
+        }
+        /* Styles Mode Nuit globaux */
+        html.dark body {
+            background-color: #090d16;
+            color: #f1f5f9;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 h-screen flex flex-col overflow-hidden transition-colors duration-200">
+
+    <!-- BARRE DE NAVIGATION SUPÉRIEURE -->
+    <header class="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0 z-30 shadow-xs">
+        <div class="flex items-center gap-3">
+            <!-- Bouton pour masquer/afficher le panneau latéral gauche (TDL + Objectifs) -->
+            <button onclick="toggleSidebar()" id="toggleSidebarHeaderBtn" class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/70 text-slate-700 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-400 border border-slate-200/80 dark:border-slate-700 transition flex items-center gap-1.5 text-xs font-semibold" title="Masquer / Afficher le panneau de gauche (Objectifs &amp; Modules)">
+                <i data-lucide="panel-left-close" id="toggleSidebarIcon" class="w-4 h-4 text-indigo-600 dark:text-indigo-400"></i>
+                <span id="toggleSidebarLabel" class="hidden sm:inline">Masquer TDL</span>
+            </button>
+            <div class="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center text-white shadow-sm shadow-indigo-500/20">
+                <i data-lucide="calendar-clock" class="w-5 h-5"></i>
+            </div>
+            <div>
+                <div class="flex items-center gap-2">
+                    <h1 class="font-bold text-base text-slate-900 dark:text-white tracking-tight leading-none">ChronoStudy</h1>
+                </div>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Planning 00:00 - 23:45 (15 min) • Continuité minuit • Multiples de 30 min</p>
+            </div>
+        </div>
+
+        <!-- Bouton d'ouverture/fermeture de la section Minuteur Pomodoro -->
+        <div class="flex items-center gap-2">
+            <button onclick="togglePomodoroDrawer()" id="pomoHeaderBtn" class="text-xs font-semibold px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-indigo-600 text-white hover:bg-slate-800 dark:hover:bg-indigo-500 transition flex items-center gap-2 shadow-xs">
+                <i data-lucide="timer" class="w-4 h-4 text-rose-400 dark:text-white"></i>
+                <span>Minuteur Pomodoro</span>
+                <span id="headerMiniTimerBadge" class="font-mono font-bold px-2 py-0.5 rounded bg-white/15 text-[11px]">25:00</span>
+                <i data-lucide="chevron-down" id="pomoDrawerChevron" class="w-3.5 h-3.5 opacity-80"></i>
+            </button>
+        </div>
+
+        <!-- Actions globales + Mode Nuit -->
+        <div class="flex items-center gap-2">
+            <button onclick="toggleDarkMode()" id="darkModeBtn" class="text-xs font-medium px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition flex items-center gap-1.5" title="Basculer le mode Nuit / Jour">
+                <i data-lucide="moon" id="darkModeIcon" class="w-3.5 h-3.5 text-indigo-500 dark:text-amber-400"></i>
+                <span id="darkModeLabel">Mode Nuit</span>
+            </button>
+            <button onclick="scrollToTime(8 * 4)" class="text-xs font-medium px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition flex items-center gap-1.5" title="Aller à 08:00">
+                <i data-lucide="sun" class="w-3.5 h-3.5 text-amber-500"></i> 08:00
+            </button>
+            <button onclick="scrollToCurrentTime()" class="text-xs font-medium px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/80 hover:bg-indigo-100 dark:hover:bg-indigo-900 text-indigo-700 dark:text-indigo-300 transition flex items-center gap-1.5">
+                <i data-lucide="locate-fixed" class="w-3.5 h-3.5"></i> Maintenant
+            </button>
+            <button onclick="openConfirmModal('clearSchedule')" class="text-xs font-medium px-2.5 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/70 hover:bg-rose-100 dark:hover:bg-rose-900 text-rose-700 dark:text-rose-300 transition flex items-center gap-1.5">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Vider planning
+            </button>
+            <button onclick="openConfirmModal('resetAll')" class="text-xs font-medium px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition flex items-center gap-1" title="Réinitialiser les exemples de démonstration">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Reset
+            </button>
+        </div>
+    </header>
+
+    <!-- SECTION MINUTEUR POMODORO SÉQUENTIEL -->
+    <section id="pomodoroSection" class="hidden bg-[#141414] text-slate-100 border-b border-neutral-800 px-4 sm:px-6 py-4 shrink-0 z-25 shadow-xl max-h-[72vh] overflow-y-auto">
+        <div class="max-w-6xl mx-auto space-y-4">
+            <!-- En-tête & Contrôles Principaux -->
+            <div class="flex flex-wrap items-center justify-between gap-4 border-b border-neutral-800 pb-3">
+                <div>
+                    <div class="flex items-center gap-2.5">
+                        <h2 class="text-xl font-bold text-white tracking-tight">Minuteur Pomodoro</h2>
+                        <span class="text-xs text-neutral-400 font-medium">Minuteurs séquentiels</span>
+                    </div>
+                    <p class="text-xs text-neutral-400 mt-0.5">
+                        <strong class="text-neutral-200">Démarrer le minuteur Pomodoro</strong> en indiquant vos durées en minutes, <code class="text-amber-400">25+5+25+15</code> crée une séquence d'une durée de 70 minutes avec quatre minuteurs.
+                    </p>
+                </div>
+
+                <!-- Barre de contrôle active unique -->
+                <div class="flex flex-wrap items-center gap-2 bg-neutral-900 border border-neutral-800 p-1.5 rounded-xl">
+                    <button onclick="startOrPauseSequence()" id="seqPlayPauseBtn" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 transition shadow-xs">
+                        <i data-lucide="play" class="w-3.5 h-3.5"></i>
+                        <span id="seqPlayPauseLabel">Démarrer</span>
+                    </button>
+                    <button onclick="resetSequenceToInitial()" class="px-2.5 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold flex items-center gap-1 transition" title="Remettre les compteurs au début">
+                        <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                        <span class="hidden sm:inline">Réinitialiser</span>
+                    </button>
+                    <button onclick="skipToNextTimer()" class="px-2.5 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold flex items-center gap-1 transition" title="Passer au minuteur suivant">
+                        <i data-lucide="skip-forward" class="w-3.5 h-3.5"></i>
+                        <span class="hidden sm:inline">Suivant</span>
+                    </button>
+                    <button onclick="toggleLoopSequence()" id="seqLoopBtn" class="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-400 transition" title="Boucler la séquence automatiquement">
+                        <i data-lucide="repeat" class="w-4 h-4"></i>
+                    </button>
+                    <button onclick="togglePomodoroDrawer()" class="p-1.5 rounded-lg hover:bg-neutral-800 text-neutral-400 hover:text-white transition ml-1" title="Réduire le panneau">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Programmation d'une séquence + Boutons Préprogrammés -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                <!-- Input séquence personnalisée -->
+                <div class="lg:col-span-5 space-y-1.5">
+                    <label class="block text-xs font-semibold text-neutral-400">Programmer une séquence en minutes (s'ajoute à la suite)</label>
+                    <div class="flex items-stretch">
+                        <input
+                            type="text"
+                            id="sequenceInput"
+                            value="25+5"
+                            oninput="updateSequencePreviewTotal()"
+                            onkeydown="if(event.key==='Enter') applyCustomSequence(true)"
+                            placeholder="Ex: 25+5"
+                            class="flex-1 bg-neutral-900 border border-neutral-700 rounded-l-xl px-3.5 py-2 text-sm font-bold text-white text-right focus:outline-none focus:border-indigo-500"
+                        />
+                        <button
+                            onclick="applyCustomSequence(true)"
+                            class="px-4 py-2 bg-neutral-800 hover:bg-neutral-700 border border-l-0 border-neutral-700 rounded-r-xl text-xs font-semibold text-neutral-100 transition whitespace-nowrap"
+                        >
+                            Démarrer une séquence
+                        </button>
+                    </div>
+                    <div class="flex items-center justify-between text-[11px] text-neutral-400 px-1">
+                        <span id="sequenceTotalPreview">30 minutes</span>
+                        <span id="sequenceRemainingSummary" class="text-neutral-300 font-medium">reste 30 minutes</span>
+                    </div>
+                </div>
+
+                <!-- Pomodoro préprogrammée -->
+                <div class="lg:col-span-7 space-y-2">
+                    <span class="block text-xs font-semibold text-neutral-400">Pomodoro préprogrammée</span>
+                    <!-- Ligne 1 : Durées individuelles -->
+                    <div class="flex flex-wrap gap-1.5">
+                        <button onclick="setQuickPreset('0.5')" class="px-2.5 py-1 rounded border border-neutral-700 bg-neutral-900 hover:bg-neutral-800 text-xs text-neutral-200 transition">30 s</button>
+                        <button onclick="setQuickPreset('1')" class="px-2.5 py-1 rounded border border-neutral-700 bg-neutral-900 hover:bg-neutral-800 text-xs text-neutral-200 transition">1 minute</button>
+                        <button onclick="setQuickPreset('1.5')" class="px-2.5 py-1 rounded border border-neutral-700 bg-neutral-900 hover:bg-neutral-800 text-xs text-neutral-200 transition">1 min 30</button>
+                        <button onclick="setQuickPreset('2')" class="px-2.5 py-1 rounded border border-neutral-700 bg-neutral-900 hover:bg-neutral-800 text-xs text-neutral-200 transition">2 mins</button>
+                        <button onclick="setQuickPreset('2.5')" class="px-2.5 py-1 rounded border border-neutral-700 bg-neutral-900 hover:bg-neutral-800 text-xs text-neutral-200 transition">2 mins 30</button>
+                        <button onclick="setQuickPreset('3')" class="px-2.5 py-1 rounded border border-emerald-700 bg-emerald-800 hover:bg-emerald-700 text-xs text-white font-semibold transition">3 mins</button>
+                        <button onclick="setQuickPreset('5')" class="px-2.5 py-1 rounded border border-rose-700 bg-rose-800 hover:bg-rose-700 text-xs text-white font-semibold transition">5 mins</button>
+                        <button onclick="setQuickPreset('10')" class="px-2.5 py-1 rounded border border-neutral-700 bg-neutral-900 hover:bg-neutral-800 text-xs text-neutral-200 transition">10 mins</button>
+                        <button onclick="setQuickPreset('15')" class="px-2.5 py-1 rounded border border-neutral-700 bg-neutral-900 hover:bg-neutral-800 text-xs text-neutral-200 transition">15 mins</button>
+                        <button onclick="setQuickPreset('20')" class="px-2.5 py-1 rounded border border-neutral-700 bg-neutral-900 hover:bg-neutral-800 text-xs text-neutral-200 transition">20 mins</button>
+                        <button onclick="setQuickPreset('25')" class="px-2.5 py-1 rounded border border-rose-700 bg-rose-800 hover:bg-rose-700 text-xs text-white font-semibold transition">25 mins</button>
+                        <button onclick="setQuickPreset('30')" class="px-2.5 py-1 rounded border border-neutral-700 bg-neutral-900 hover:bg-neutral-800 text-xs text-neutral-200 transition">30 mins</button>
+                        <button onclick="setQuickPreset('45')" class="px-2.5 py-1 rounded border border-neutral-700 bg-neutral-900 hover:bg-neutral-800 text-xs text-neutral-200 transition">45 mins</button>
+                        <button onclick="setQuickPreset('60')" class="px-2.5 py-1 rounded border border-neutral-700 bg-neutral-900 hover:bg-neutral-800 text-xs text-neutral-200 transition">60 mins</button>
+                    </div>
+                    <!-- Ligne 2 : Cycles Pomodoro simples -->
+                    <div class="flex flex-wrap gap-1.5 pt-1 border-t border-neutral-800">
+                        <button onclick="setQuickPreset('20+2')" class="px-2.5 py-1 rounded border border-neutral-700 bg-neutral-900 hover:bg-neutral-800 text-xs text-neutral-200 transition">20 + 2 mins</button>
+                        <button onclick="setQuickPreset('25+5')" class="px-2.5 py-1 rounded border border-rose-600 bg-rose-800 hover:bg-rose-700 text-xs text-white font-semibold transition">25 + 5 mins</button>
+                        <button onclick="setQuickPreset('30+5')" class="px-2.5 py-1 rounded border border-neutral-700 bg-neutral-900 hover:bg-neutral-800 text-xs text-neutral-200 transition">30 + 5 mins</button>
+                        <button onclick="setQuickPreset('45+5')" class="px-2.5 py-1 rounded border border-neutral-700 bg-neutral-900 hover:bg-neutral-800 text-xs text-neutral-200 transition">45 + 5 mins</button>
+                        <button onclick="setQuickPreset('50+10')" class="px-2.5 py-1 rounded border border-neutral-700 bg-neutral-900 hover:bg-neutral-800 text-xs text-neutral-200 transition">50 + 10 mins</button>
+                        <button onclick="setQuickPreset('120+30')" class="px-2.5 py-1 rounded border border-amber-600/80 bg-amber-950/70 hover:bg-amber-900 text-xs text-amber-200 font-semibold transition">120 + 30 mins (2h Travail / 30m Pause)</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Grille des Cartes de Minuteurs -->
+            <div id="pomodoroCardsContainer" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 pt-1">
+                <!-- Généré dynamiquement par JS -->
+            </div>
+
+            <!-- Section Options : Sonnerie, Durée de la sonnerie, Volume & Tester -->
+            <div class="border-t border-neutral-800 pt-3 mt-2 space-y-2.5 text-xs">
+                <div class="font-bold text-neutral-300">Options</div>
+
+                <!-- Choix de la mélodie et de la durée -->
+                <div class="flex flex-wrap items-center gap-y-2 gap-x-6 border-b border-neutral-800/80 pb-2">
+                    <div class="flex items-center gap-2">
+                        <span class="text-neutral-400">Type de sonnerie</span>
+                        <select id="ringtoneTypeSelect" onchange="updateSoundSettings()" class="bg-neutral-900 border border-neutral-700 text-neutral-100 rounded px-2.5 py-1 text-xs focus:outline-none focus:border-amber-500">
+                            <option value="chime">Carillon doux (Harmonie)</option>
+                            <option value="zen">Bol Tibétain / Cloche Zen</option>
+                            <option value="marimba">Marimba Boisé</option>
+                            <option value="digital">Bip Classique Digital</option>
+                            <option value="radar">Alarme Dynamique</option>
+                        </select>
+                    </div>
+
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-neutral-400 mr-1">Durée de la sonnerie</span>
+                        <button onclick="setRingtoneDuration(2)" id="ringDurBtn_2" class="px-2 py-0.5 rounded border border-neutral-700 bg-neutral-900 text-neutral-300 hover:bg-neutral-800 transition">2 s</button>
+                        <button onclick="setRingtoneDuration(5)" id="ringDurBtn_5" class="px-2 py-0.5 rounded border border-amber-600 bg-amber-600 text-white font-semibold transition">5 s</button>
+                        <button onclick="setRingtoneDuration(10)" id="ringDurBtn_10" class="px-2 py-0.5 rounded border border-neutral-700 bg-neutral-900 text-neutral-300 hover:bg-neutral-800 transition">10 s</button>
+                        <button onclick="setRingtoneDuration(15)" id="ringDurBtn_15" class="px-2 py-0.5 rounded border border-neutral-700 bg-neutral-900 text-neutral-300 hover:bg-neutral-800 transition">15 s</button>
+                    </div>
+                </div>
+
+                <!-- Volume de la sonnerie + Bouton Tester -->
+                <div class="flex flex-wrap items-center gap-3 pb-1">
+                    <span class="text-neutral-400">Volume de la sonnerie</span>
+                    <div class="flex items-center gap-2">
+                        <input
+                            type="range"
+                            id="ringtoneVolumeSlider"
+                            min="0"
+                            max="100"
+                            value="75"
+                            oninput="updateSoundSettings()"
+                            class="w-36 accent-amber-500 cursor-pointer h-2 bg-neutral-800 rounded-lg"
+                        />
+                        <span id="ringtoneVolumeLabel" class="text-neutral-300 font-mono w-9 text-[11px]">75%</span>
+                    </div>
+                    <button
+                        onclick="testRingtoneSound()"
+                        id="testRingtoneBtn"
+                        class="px-2.5 py-1 rounded border border-neutral-700 bg-neutral-900 hover:bg-neutral-800 text-neutral-200 font-medium transition flex items-center gap-1"
+                    >
+                        <i data-lucide="volume-2" class="w-3.5 h-3.5 text-amber-400"></i>
+                        <span id="testRingtoneBtnLabel">Tester</span>
+                    </button>
+                    <button
+                        onclick="stopActiveRingtoneAudio()"
+                        id="stopRingtoneAudioBtn"
+                        class="hidden px-2.5 py-1 rounded border border-rose-700 bg-rose-900/80 hover:bg-rose-800 text-white font-medium transition"
+                    >
+                        Couper la sonnerie
+                    </button>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- CONTENU PRINCIPAL : BARRE LATÉRALE (TDL) + PLANNING JOURNALIER -->
+    <main class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+
+        <!-- 1. PANNEAU DE GAUCHE : TO-DO LIST & SEMAINIER -->
+        <aside id="leftSidebar" class="w-full lg:w-[460px] xl:w-[520px] bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col h-1/2 lg:h-full shrink-0 z-20 transition-all duration-200">
+            
+            <!-- En-tête de la TDL (avec bouton + Module) -->
+            <div class="p-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/60 dark:bg-slate-900">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="layers" class="w-4 h-4 text-indigo-600 dark:text-indigo-400"></i>
+                    <div>
+                        <h2 class="font-semibold text-sm text-slate-800 dark:text-slate-100 leading-tight">Table des Matières (Modules)</h2>
+                        <span class="text-[10px] text-slate-500 dark:text-slate-400 font-medium">Tri croissant par priorité (1 = en haut)</span>
+                    </div>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <button onclick="openAddModuleModal()" class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-indigo-600 text-white hover:bg-indigo-500 transition flex items-center gap-1 shadow-2xs" title="Créer un nouveau module">
+                        <i data-lucide="folder-plus" class="w-3.5 h-3.5"></i> + Module
+                    </button>
+                    <button onclick="expandCollapseAll()" class="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 px-2 py-1 rounded hover:bg-slate-200/60 dark:hover:bg-slate-800 transition">
+                        Tout plier/déplier
+                    </button>
+                </div>
+            </div>
+
+            <!-- Bloc d'information persistant : Objectifs de la semaine -->
+            <div class="border-b border-slate-200 dark:border-slate-800 bg-gradient-to-br from-slate-50 to-indigo-50/30 dark:from-slate-900 dark:to-slate-800/50 px-4 py-3">
+                <div class="flex items-center justify-between mb-2">
+                    <div class="flex items-center gap-2">
+                        <i data-lucide="calendar-days" class="w-4 h-4 text-indigo-600 dark:text-indigo-400"></i>
+                        <span class="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">Objectifs de la semaine</span>
+                        <span class="text-[10px] text-slate-400 dark:text-slate-500 hidden sm:inline">• Molette = défiler • Clic = choisir • Survol 1s = détail</span>
+                    </div>
+                    <button onclick="toggleWeeklyPanel()" class="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-0.5">
+                        <span id="weeklyToggleLabel">Masquer</span>
+                        <i data-lucide="chevron-up" id="weeklyToggleIcon" class="w-3.5 h-3.5"></i>
+                    </button>
+                </div>
+                <div id="weeklyGoalsContainer" class="grid grid-cols-1 gap-2 max-h-72 overflow-y-auto pr-1 transition-all">
+                    <!-- Rendu dynamique par JS -->
+                </div>
+            </div>
+
+            <!-- Aide rapide Drag & Drop -->
+            <div class="px-3.5 py-2 bg-indigo-50/60 dark:bg-indigo-950/40 border-b border-indigo-100 dark:border-indigo-900/50 flex items-center justify-between text-[11px] text-indigo-900 dark:text-indigo-200">
+                <span class="flex items-center gap-1.5">
+                    <i data-lucide="grip-vertical" class="w-3.5 h-3.5 text-indigo-500 shrink-0"></i>
+                    Glissez une tâche pour la réordonner ou la placer sur le planning
+                </span>
+                <span class="font-medium text-indigo-600 dark:text-indigo-400" id="totalTasksCounter">0 tâches</span>
+            </div>
+
+            <!-- Liste des Accordéons de Modules -->
+            <div id="modulesContainer" class="flex-1 overflow-y-auto p-3 space-y-2.5">
+                <!-- Rendu dynamique par JS -->
+            </div>
+        </aside>
+
+        <!-- 2. PANNEAU DE DROITE : PLANNING JOURNALIER (00:00 -> 23:45) -->
+        <section class="flex-1 flex flex-col h-1/2 lg:h-full bg-slate-100/70 dark:bg-slate-950 overflow-hidden relative">
+            
+            <!-- Barre d'état du Planning -->
+            <div class="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0 z-10">
+                <div class="flex items-center gap-3">
+                    <h2 class="font-semibold text-sm text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                        <i data-lucide="clock" class="w-4 h-4 text-indigo-600 dark:text-indigo-400"></i>
+                        Planning Journalier (00:00 - 23:45)
+                    </h2>
+                    <span id="currentDateBadge" class="text-xs text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2.5 py-0.5 rounded-full font-medium"></span>
+                </div>
+
+                <!-- Statistiques temps de travail -->
+                <div class="flex items-center gap-3">
+                    <div id="rhythmAlertBadge" class="hidden text-xs font-medium px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/80 text-amber-800 dark:text-amber-200 border border-amber-300 dark:border-amber-800 flex items-center gap-1.5">
+                        <i data-lucide="alert-triangle" class="w-3.5 h-3.5 text-amber-600 dark:text-amber-400"></i>
+                        <span>Bloc &gt; 2h détecté : pensez à insérer 30m de repos !</span>
+                    </div>
+                    <div class="flex items-center gap-2 text-xs bg-slate-100 dark:bg-slate-800 px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-700">
+                        <span class="text-slate-500 dark:text-slate-400">Total planifié :</span>
+                        <span id="totalPlannedHours" class="font-bold text-slate-800 dark:text-white">0h00</span>
+                        <span class="text-slate-300 dark:text-slate-600">|</span>
+                        <span id="pomodoroCountBadge" class="text-indigo-600 dark:text-indigo-400 font-semibold">0 bloc (30m)</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Zone scrollable de la Timeline -->
+            <div id="timelineScrollArea" class="flex-1 overflow-y-auto relative p-3 sm:p-5">
+                <div id="timelineCardWrapper" class="max-w-4xl mx-auto bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden relative transition-all duration-200">
+                    
+                    <!-- Ligne de l'heure actuelle -->
+                    <div id="currentTimeIndicator" class="pointer-events-none absolute left-0 right-0 z-20 flex items-center" style="top: 0px;">
+                        <div class="w-24 sm:w-28 text-right pr-2">
+                            <span id="currentTimeLabel" class="bg-rose-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded shadow-sm">12:00</span>
+                        </div>
+                        <div class="w-2.5 h-2.5 rounded-full bg-rose-600 -ml-1.5 shadow"></div>
+                        <div class="flex-1 border-t-2 border-rose-500"></div>
+                    </div>
+
+                    <!-- Grille des 96 créneaux de 15 minutes (96 * 32px = 3072px) -->
+                    <div id="timelineGrid" class="relative" style="height: 3072px;">
+                        <!-- Généré dynamiquement par JS -->
+                    </div>
+
+                    <!-- Calque des événements planifiés (positionnés en absolu par rapport aux créneaux) -->
+                    <div id="scheduledEventsLayer" class="pointer-events-none absolute top-0 bottom-0 left-24 sm:left-28 right-2 sm:right-4">
+                        <!-- Rendu dynamique par JS -->
+                    </div>
+
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- MODALE : AJOUTER UN NOUVEAU MODULE -->
+    <div id="addModuleModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 w-full max-w-sm overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                <h3 class="font-bold text-slate-800 dark:text-white text-base flex items-center gap-2">
+                    <i data-lucide="folder-plus" class="w-5 h-5 text-indigo-600"></i>
+                    Nouveau Module
+                </h3>
+                <button onclick="closeAddModuleModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="p-5 space-y-4">
+                <div class="grid grid-cols-3 gap-3">
+                    <div class="col-span-2">
+                        <label class="block text-xs font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Nom du module</label>
+                        <input type="text" id="newModuleNameInput" oninput="autoFillModuleAbbreviation(this.value)" onkeydown="if(event.key==='Enter') confirmAddModule()" class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" placeholder="Ex: Mathématiques, Projet Web...">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Abréviation</label>
+                        <input type="text" id="newModuleAbbrInput" maxlength="10" onkeydown="if(event.key==='Enter') confirmAddModule()" class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-bold text-indigo-600 dark:text-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-500" placeholder="Ex: Math">
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Couleur pastelle</label>
+                        <select id="newModuleThemeSelect" class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            <option value="rose">Rose Pastel</option>
+                            <option value="amber">Ambre Pastel</option>
+                            <option value="emerald">Émeraude Pastel</option>
+                            <option value="sky">Bleu Ciel Pastel</option>
+                            <option value="violet">Violet Pastel</option>
+                            <option value="teal">Turquoise Pastel</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Priorité (N°)</label>
+                        <input type="number" id="newModulePriorityInput" onkeydown="if(event.key==='Enter') confirmAddModule()" class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-bold text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" placeholder="Ex: 5">
+                    </div>
+                </div>
+            </div>
+            <div class="px-5 py-3 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-2">
+                <button onclick="closeAddModuleModal()" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition">Annuler</button>
+                <button onclick="confirmAddModule()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700 transition shadow-sm">Créer (8 tâches)</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODALE : PLANIFIER UNE TÂCHE MANUELLEMENT -->
+    <div id="scheduleModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 w-full max-w-md overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                <h3 class="font-bold text-slate-800 dark:text-white text-base flex items-center gap-2">
+                    <i data-lucide="calendar-plus" class="w-5 h-5 text-indigo-600"></i>
+                    Planifier dans la journée
+                </h3>
+                <button onclick="closeScheduleModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="p-5 space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Module</label>
+                    <select id="modalModuleSelect" class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Intitulé de la tâche</label>
+                    <input type="text" id="modalTaskTitle" class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" placeholder="Ex: Réviser le chapitre 3">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Heure de début (15m)</label>
+                        <select id="modalStartTime" class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1">Durée (Multiple 30m)</label>
+                        <select id="modalDuration" class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            <option value="2">0h30 (1 Pomodoro)</option>
+                            <option value="4" selected>1h00 (2 Pomodoros)</option>
+                            <option value="6">1h30 (3 Pomodoros)</option>
+                            <option value="8">2h00 (Cycle complet)</option>
+                            <option value="10">2h30</option>
+                            <option value="12">3h00</option>
+                            <option value="16">4h00</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 rounded-xl p-3 text-xs text-amber-800 dark:text-amber-200 flex items-center gap-2">
+                    <input type="checkbox" id="modalAutoBreak" class="rounded text-amber-600 focus:ring-amber-500 w-4 h-4">
+                    <label for="modalAutoBreak" class="cursor-pointer font-medium">Ajouter automatiquement 30 min de REPOS après cette tâche</label>
+                </div>
+            </div>
+            <div class="px-5 py-3 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-2">
+                <button onclick="closeScheduleModal()" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition">Annuler</button>
+                <button onclick="confirmScheduleModal()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700 transition shadow-sm">Ajouter au planning</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODALE DE CONFIRMATION -->
+    <div id="confirmModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 w-full max-w-sm overflow-hidden p-5 space-y-4">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-full bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                    <i data-lucide="alert-circle" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <h3 id="confirmModalTitle" class="font-bold text-slate-800 dark:text-white text-sm">Confirmation</h3>
+                    <p id="confirmModalText" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Êtes-vous sûr de vouloir continuer ?</p>
+                </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+                <button onclick="closeConfirmModal()" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition">Annuler</button>
+                <button id="confirmModalActionBtn" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-rose-600 text-white hover:bg-rose-700 transition">Confirmer</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- NOTIFICATION TOAST -->
+    <div id="toastNotification" class="fixed bottom-4 right-4 z-50 bg-slate-900 text-white text-xs font-medium px-3.5 py-2 rounded-xl shadow-lg flex items-center gap-2 opacity-0 pointer-events-none transition-opacity duration-200">
+        <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400"></i>
+        <span id="toastMessage">Sauvegardé</span>
+    </div>
+
+    <!-- BULLE D'INFO (TOOLTIP) AU SURVOL (1s) DES PILULES DE MODULES SÉLECTIONNÉES -->
+    <div id="weeklyModuleTooltip" class="fixed z-50 hidden pointer-events-none max-w-xs bg-slate-900/95 dark:bg-slate-800/95 text-white rounded-xl shadow-2xl border border-slate-700/80 px-3.5 py-2.5 backdrop-blur-md transition-opacity duration-200 opacity-0">
+        <div class="flex items-center justify-between gap-2 border-b border-slate-700/80 pb-1.5 mb-1.5">
+            <div class="flex items-center gap-1.5">
+                <span id="tooltipModuleDot" class="w-2.5 h-2.5 rounded-full bg-indigo-400"></span>
+                <span id="tooltipModuleTitle" class="text-xs font-bold tracking-tight text-white">Module</span>
+            </div>
+            <span id="tooltipDayBadge" class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white/10 text-slate-300">Jour</span>
+        </div>
+        <ul id="tooltipTasksList" class="space-y-1 text-[11px] text-slate-200 leading-snug">
+            <!-- Généré dynamiquement -->
+        </ul>
+        <div class="mt-2 pt-1 border-t border-slate-800 text-[10px] text-slate-400 italic">
+            Cliquez sur la pilule pour désélectionner ce module
+        </div>
+    </div>
+
+    <!-- SCRIPT PRINCIPAL DE L'APPLICATION -->
+    <script>
+        /********************************************************************
+         * 1. CONFIGURATION DES COULEURS PASTELLES & DONNÉES DE DÉMONSTRATION
+         ********************************************************************/
+        const STORAGE_KEY = 'chronostudy_planner_public_v1';
+        const SLOT_HEIGHT = 32; // 15 minutes = 32px
+        const TOTAL_SLOTS = 96; // 24 heures * 4 créneaux de 15 min
+
+        // Palette pastelle générique pour chaque module
+        const MODULE_THEMES = {
+            rose: {
+                bg: 'bg-rose-100/95',
+                headerBg: 'bg-rose-100/80 hover:bg-rose-100',
+                border: 'border-rose-300',
+                text: 'text-rose-950',
+                badge: 'bg-rose-200/80 text-rose-900',
+                dot: 'bg-rose-500'
+            },
+            amber: {
+                bg: 'bg-amber-100/95',
+                headerBg: 'bg-amber-100/80 hover:bg-amber-100',
+                border: 'border-amber-300',
+                text: 'text-amber-950',
+                badge: 'bg-amber-200/80 text-amber-900',
+                dot: 'bg-amber-500'
+            },
+            emerald: {
+                bg: 'bg-emerald-100/95',
+                headerBg: 'bg-emerald-100/80 hover:bg-emerald-100',
+                border: 'border-emerald-300',
+                text: 'text-emerald-950',
+                badge: 'bg-emerald-200/80 text-emerald-900',
+                dot: 'bg-emerald-500'
+            },
+            sky: {
+                bg: 'bg-sky-100/95',
+                headerBg: 'bg-sky-100/80 hover:bg-sky-100',
+                border: 'border-sky-300',
+                text: 'text-sky-950',
+                badge: 'bg-sky-200/80 text-sky-900',
+                dot: 'bg-sky-500'
+            },
+            violet: {
+                bg: 'bg-violet-100/95',
+                headerBg: 'bg-violet-100/80 hover:bg-violet-100',
+                border: 'border-violet-300',
+                text: 'text-violet-950',
+                badge: 'bg-violet-200/80 text-violet-900',
+                dot: 'bg-violet-500'
+            },
+            teal: {
+                bg: 'bg-teal-100/95',
+                headerBg: 'bg-teal-100/80 hover:bg-teal-100',
+                border: 'border-teal-300',
+                text: 'text-teal-950',
+                badge: 'bg-teal-200/80 text-teal-900',
+                dot: 'bg-teal-500'
+            },
+            repos: {
+                bg: 'bg-green-100/95',
+                headerBg: 'bg-green-100/80',
+                border: 'border-green-400',
+                text: 'text-green-950',
+                badge: 'bg-green-200 text-green-900',
+                dot: 'bg-green-500'
+            }
+        };
+
+        const THEME_CYCLE_KEYS = ['rose', 'amber', 'emerald', 'sky', 'violet', 'teal'];
+
+        // Génère un identifiant unique fiable pour les tâches et sous-tâches
+        function generateUniqueItemId(prefix = 'item') {
+            return `${prefix}_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+        }
+
+        // Génère les 8 emplacements de base pour un module avec support des sous-tâches
+        function createInitialTasks(moduleId, prefilledItems) {
+            const tasks = [];
+            for (let i = 0; i < 8; i++) {
+                const entry = prefilledItems[i];
+                const isObj = entry && typeof entry === 'object';
+                const taskId = `${moduleId}_t_${i + 1}_${Math.random().toString(36).substring(2, 6)}`;
+                const rawSubs = isObj && Array.isArray(entry.subtasks) ? entry.subtasks : [];
+                tasks.push({
+                    id: taskId,
+                    text: isObj ? (entry.text || '') : (entry || ''),
+                    done: false,
+                    subtasks: rawSubs.map((subText, sIdx) => ({
+                        id: `${taskId}_sub_${sIdx + 1}_${Math.random().toString(36).substring(2, 5)}`,
+                        text: subText,
+                        done: false
+                    }))
+                });
+            }
+            return tasks;
+        }
+
+        // Retourne une abréviation par défaut générique à partir du nom du module
+        function getDefaultAbbreviation(modId, modName) {
+            const clean = String(modName || '').trim();
+            if (!clean) return 'Mod';
+            const words = clean.split(/\s+/).filter(w => w !== '&' && w !== '-');
+            if (words.length >= 2) {
+                return words.slice(0, 3).map(w => w[0]).join('').toUpperCase();
+            }
+            return clean.slice(0, 6);
+        }
+
+        function getDefaultState() {
+            const etudesTasks = createInitialTasks('etudes', [
+                {
+                    text: 'Réviser le chapitre principal et préparer une fiche de synthèse',
+                    subtasks: [
+                        'Relire les notions clés du cours',
+                        'Refaire les exercices d\'application'
+                    ]
+                },
+                'Préparer la feuille d\'exercices de la semaine',
+                'Revoir les points difficiles et les annales'
+            ]);
+
+            const projetsTasks = createInitialTasks('projets', [
+                'Définir les prochaines fonctionnalités et l\'architecture',
+                'Développer le module principal et tester les cas limites',
+                'Mettre à jour la documentation technique (README)'
+            ]);
+
+            const languesTasks = createInitialTasks('langues', [
+                'Session de vocabulaire par répétition espacée (20 min)',
+                'Lecture d\'un article technique en anglais'
+            ]);
+
+            const persoTasks = createInitialTasks('perso', [
+                'Planifier les priorités de la semaine',
+                'Séance de sport / marche en extérieur'
+            ]);
+
+            return {
+                darkMode: false,
+                sidebarHidden: false,
+                pomodoroDrawerOpen: false,
+                weeklyPanelOpen: true,
+                soundSettings: {
+                    type: 'chime',
+                    durationSec: 5,
+                    volume: 75
+                },
+                weeklyGoals: [
+                    { day: 'Lundi', selections: { etudes: [etudesTasks[0].id, etudesTasks[1].id] } },
+                    { day: 'Mardi', selections: { projets: [projetsTasks[0].id] } },
+                    { day: 'Mercredi', selections: { langues: [languesTasks[0].id] } },
+                    { day: 'Jeudi', selections: {} },
+                    { day: 'Vendredi', selections: { projets: [projetsTasks[1].id, projetsTasks[2].id] } },
+                    { day: 'Samedi', selections: { perso: [persoTasks[0].id] } },
+                    { day: 'Dimanche', selections: {} }
+                ],
+                modules: [
+                    { id: 'etudes', name: 'Études & Cours', abbreviation: 'Études', theme: 'rose', priority: 1, open: true, tasks: etudesTasks },
+                    { id: 'projets', name: 'Projets & Pratique', abbreviation: 'Projets', theme: 'emerald', priority: 2, open: false, tasks: projetsTasks },
+                    { id: 'langues', name: 'Langues & Veille', abbreviation: 'Langues', theme: 'sky', priority: 3, open: false, tasks: languesTasks },
+                    { id: 'perso', name: 'Organisation & Perso', abbreviation: 'Perso', theme: 'teal', priority: 4, open: false, tasks: persoTasks }
+                ],
+                schedule: [
+                    {
+                        id: 'demo_sched_1',
+                        moduleId: 'etudes',
+                        moduleName: 'Études & Cours',
+                        theme: 'rose',
+                        title: 'Réviser le chapitre principal et préparer une fiche de synthèse',
+                        startSlot: 36, // 09:00
+                        durationSlots: 8 // 2h00
+                    },
+                    {
+                        id: 'demo_sched_2',
+                        moduleId: 'repos',
+                        moduleName: 'REPOS',
+                        theme: 'repos',
+                        title: 'Pause régénération (30 min)',
+                        startSlot: 44, // 11:00
+                        durationSlots: 2 // 0h30
+                    },
+                    {
+                        id: 'demo_sched_3',
+                        moduleId: 'projets',
+                        moduleName: 'Projets & Pratique',
+                        theme: 'emerald',
+                        title: 'Développer le module principal et tester les cas limites',
+                        startSlot: 56, // 14:00
+                        durationSlots: 6 // 1h30
+                    }
+                ]
+            };
+        }
+
+        // Convertit la priorité en poids numérique pour un tri croissant (1 = en haut, vide = Infinity en bas)
+        function getModulePriorityWeight(prio) {
+            if (prio === '' || prio === null || typeof prio === 'undefined') return Infinity;
+            const n = Number(prio);
+            return isNaN(n) ? Infinity : n;
+        }
+
+        // Trie les modules par ordre croissant de priorité
+        function sortModulesByPriority() {
+            if (!appState || !Array.isArray(appState.modules)) return;
+            appState.modules.sort((a, b) => {
+                const weightA = getModulePriorityWeight(a.priority);
+                const weightB = getModulePriorityWeight(b.priority);
+                if (weightA !== weightB) {
+                    return weightA - weightB;
+                }
+                return 0;
+            });
+        }
+
+        // Nettoie les identifiants de tâches/sous-tâches obsolètes dans tous les objectifs de la semaine
+        function syncWeeklyGoalsWithModules(stateObj = appState) {
+            if (!stateObj || !Array.isArray(stateObj.modules) || !Array.isArray(stateObj.weeklyGoals)) return;
+
+            const validIdsByModule = new Map();
+            stateObj.modules.forEach(mod => {
+                const validIds = new Set();
+                if (Array.isArray(mod.tasks)) {
+                    mod.tasks.forEach(task => {
+                        if (task && task.id) validIds.add(task.id);
+                        if (Array.isArray(task.subtasks)) {
+                            task.subtasks.forEach(sub => {
+                                if (sub && sub.id) validIds.add(sub.id);
+                            });
+                        }
+                    });
+                }
+                validIdsByModule.set(mod.id, validIds);
+            });
+
+            stateObj.weeklyGoals.forEach(dayObj => {
+                if (!dayObj.selections || typeof dayObj.selections !== 'object') {
+                    dayObj.selections = {};
+                    return;
+                }
+                Object.keys(dayObj.selections).forEach(modId => {
+                    if (!validIdsByModule.has(modId)) {
+                        delete dayObj.selections[modId];
+                        return;
+                    }
+                    const validSet = validIdsByModule.get(modId);
+                    if (Array.isArray(dayObj.selections[modId])) {
+                        dayObj.selections[modId] = dayObj.selections[modId].filter(id => validSet.has(id));
+                    } else {
+                        dayObj.selections[modId] = [];
+                    }
+                });
+            });
+
+            if (activeWeeklyDropdown && activeWeeklyDropdown.moduleId) {
+                const validSet = validIdsByModule.get(activeWeeklyDropdown.moduleId);
+                if (validSet && Array.isArray(activeWeeklyDropdown.tempTaskIds)) {
+                    activeWeeklyDropdown.tempTaskIds = activeWeeklyDropdown.tempTaskIds.filter(id => validSet.has(id));
+                }
+            }
+        }
+
+        function migrateStateIfNeeded(parsed) {
+            const seenIds = new Set();
+
+            if (!Array.isArray(parsed.modules)) {
+                return getDefaultState();
+            }
+
+            parsed.modules.forEach(mod => {
+                if (!mod.abbreviation || !String(mod.abbreviation).trim()) {
+                    mod.abbreviation = getDefaultAbbreviation(mod.id, mod.name);
+                }
+                if (!MODULE_THEMES[mod.theme]) {
+                    mod.theme = 'teal';
+                }
+                if (!Array.isArray(mod.tasks)) mod.tasks = [];
+
+                mod.tasks.forEach((task, idx) => {
+                    if (!task.id || seenIds.has(task.id)) {
+                        task.id = `${mod.id}_t_${idx + 1}_${generateUniqueItemId('u')}`;
+                    }
+                    seenIds.add(task.id);
+
+                    if (!Array.isArray(task.subtasks)) {
+                        task.subtasks = [];
+                    }
+                    task.subtasks.forEach((sub, sIdx) => {
+                        if (!sub.id || seenIds.has(sub.id)) {
+                            sub.id = `${task.id}_sub_${sIdx + 1}_${generateUniqueItemId('s')}`;
+                        }
+                        seenIds.add(sub.id);
+                        if (typeof sub.done !== 'boolean') sub.done = false;
+                        if (typeof sub.text !== 'string') sub.text = '';
+                    });
+                });
+            });
+
+            if (!Array.isArray(parsed.weeklyGoals)) {
+                parsed.weeklyGoals = getDefaultState().weeklyGoals;
+            }
+
+            parsed.weeklyGoals.forEach(dayObj => {
+                if (!dayObj.selections || typeof dayObj.selections !== 'object') {
+                    dayObj.selections = {};
+                }
+            });
+
+            if (!Array.isArray(parsed.schedule)) {
+                parsed.schedule = [];
+            }
+
+            syncWeeklyGoalsWithModules(parsed);
+            return parsed;
+        }
+
+        let activeWeeklyDropdown = {
+            dayIndex: null,
+            moduleId: null,
+            tempTaskIds: []
+        };
+        let weeklyTooltipTimer = null;
+
+        function loadState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) return getDefaultState();
+                const parsed = JSON.parse(raw);
+                return migrateStateIfNeeded(parsed);
+            } catch (err) {
+                console.warn('Erreur lecture localStorage, chargement état par défaut:', err);
+                return getDefaultState();
+            }
+        }
+
+        let appState = loadState();
+        let toastTimeout = null;
+
+        function saveState(toastMessage = null) {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+                if (toastMessage) showToast(toastMessage);
+            } catch (err) {
+                console.error('Erreur sauvegarde localStorage:', err);
+            }
+        }
+
+        function showToast(msg) {
+            const toast = document.getElementById('toastNotification');
+            const label = document.getElementById('toastMessage');
+            if (!toast || !label) return;
+            label.textContent = msg;
+            toast.classList.remove('opacity-0');
+            toast.classList.add('opacity-100');
+            if (toastTimeout) clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.remove('opacity-100');
+                toast.classList.add('opacity-0');
+            }, 1800);
+        }
+
+        function escapeHtml(str) {
+            if (str === null || typeof str === 'undefined') return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        function toggleSidebar() {
+            appState.sidebarHidden = !appState.sidebarHidden;
+            saveState(appState.sidebarHidden ? 'Panneau TDL masqué' : 'Panneau TDL affiché');
+            applySidebarState();
+        }
+
+        function applySidebarState() {
+            const sidebar = document.getElementById('leftSidebar');
+            const icon = document.getElementById('toggleSidebarIcon');
+            const label = document.getElementById('toggleSidebarLabel');
+            const wrapper = document.getElementById('timelineCardWrapper');
+            if (!sidebar) return;
+
+            if (appState.sidebarHidden) {
+                sidebar.classList.add('hidden');
+                if (icon) icon.setAttribute('data-lucide', 'panel-left-open');
+                if (label) label.textContent = 'Afficher TDL';
+                if (wrapper) {
+                    wrapper.classList.remove('max-w-4xl');
+                    wrapper.classList.add('max-w-full');
+                }
+            } else {
+                sidebar.classList.remove('hidden');
+                if (icon) icon.setAttribute('data-lucide', 'panel-left-close');
+                if (label) label.textContent = 'Masquer TDL';
+                if (wrapper) {
+                    wrapper.classList.add('max-w-4xl');
+                    wrapper.classList.remove('max-w-full');
+                }
+            }
+            lucide.createIcons();
+        }
+
+        /********************************************************************
+         * 2. RENDU DES OBJECTIFS DE LA SEMAINE (PILULES, DROPDOWN & TOOLTIP)
+         ********************************************************************/
+        function toggleWeeklyPanel() {
+            appState.weeklyPanelOpen = !appState.weeklyPanelOpen;
+            saveState();
+            renderWeeklyGoals();
+        }
+
+        // Permet de faire défiler horizontalement les pilules d'un jour avec la molette de la souris
+        function onDayPillsWheel(event, containerEl) {
+            if (!containerEl) return;
+            if (containerEl.scrollWidth > containerEl.clientWidth) {
+                event.preventDefault();
+                containerEl.scrollLeft += (event.deltaY !== 0 ? event.deltaY : event.deltaX);
+            }
+        }
+
+        // Compte le nombre d'éléments (tâches + sous-tâches) sélectionnés et valides pour un module donné
+        function countSelectedItemsForModule(mod, selectedIds) {
+            if (!mod || !Array.isArray(selectedIds) || selectedIds.length === 0) return 0;
+            const idSet = new Set(selectedIds);
+            let count = 0;
+            mod.tasks.forEach(task => {
+                const subtasks = Array.isArray(task.subtasks) ? task.subtasks : [];
+                const selectedSubtasksCount = subtasks.filter(s => idSet.has(s.id)).length;
+                if (idSet.has(task.id)) {
+                    count++;
+                }
+                count += selectedSubtasksCount;
+            });
+            return count;
+        }
+
+        function renderWeeklyGoals() {
+            const container = document.getElementById('weeklyGoalsContainer');
+            const label = document.getElementById('weeklyToggleLabel');
+            const icon = document.getElementById('weeklyToggleIcon');
+
+            if (!appState.weeklyPanelOpen) {
+                container.classList.add('hidden');
+                label.textContent = 'Afficher';
+                icon.setAttribute('data-lucide', 'chevron-down');
+                lucide.createIcons();
+                return;
+            }
+
+            container.classList.remove('hidden');
+            label.textContent = 'Masquer';
+            icon.setAttribute('data-lucide', 'chevron-up');
+
+            sortModulesByPriority();
+            syncWeeklyGoalsWithModules(appState);
+
+            container.innerHTML = appState.weeklyGoals.map((dayItem, dayIdx) => {
+                if (!dayItem.selections || typeof dayItem.selections !== 'object') {
+                    dayItem.selections = {};
+                }
+
+                const selectedModIds = Object.keys(dayItem.selections);
+                const hasAnySelection = selectedModIds.length > 0;
+
+                const pillsHtml = appState.modules.map(mod => {
+                    const theme = MODULE_THEMES[mod.theme] || MODULE_THEMES.teal;
+                    const abbr = (mod.abbreviation && mod.abbreviation.trim()) ? mod.abbreviation.trim() : getDefaultAbbreviation(mod.id, mod.name);
+                    const isSelected = Array.isArray(dayItem.selections[mod.id]);
+                    const isDropdownOpenForThis = activeWeeklyDropdown.dayIndex === dayIdx && activeWeeklyDropdown.moduleId === mod.id;
+
+                    const selectedIds = isSelected ? dayItem.selections[mod.id] : [];
+                    const selectedCount = isSelected ? countSelectedItemsForModule(mod, selectedIds) : 0;
+                    const countBadge = isSelected && selectedCount > 0
+                        ? `<span class="ml-1 px-1 py-0 rounded-full text-[9px] font-extrabold bg-black/10 dark:bg-black/25">${selectedCount}</span>`
+                        : '';
+
+                    let pillClasses = '';
+                    if (isSelected) {
+                        pillClasses = `${theme.bg} ${theme.border} ${theme.text} border shadow-xs ring-1 ring-black/5 font-bold`;
+                    } else if (isDropdownOpenForThis) {
+                        pillClasses = `bg-indigo-50 dark:bg-indigo-950/90 border-indigo-400 dark:border-indigo-500 text-indigo-700 dark:text-indigo-200 border font-bold ring-2 ring-indigo-500/30`;
+                    } else {
+                        pillClasses = `bg-slate-100/90 dark:bg-slate-800/90 hover:bg-slate-200/80 dark:hover:bg-slate-700 border border-slate-200/90 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-semibold`;
+                    }
+
+                    return `
+                        <button
+                            type="button"
+                            onclick="onWeeklyModulePillClick(event, ${dayIdx}, '${mod.id}')"
+                            onmouseenter="onWeeklyModulePillMouseEnter(event, ${dayIdx}, '${mod.id}')"
+                            onmouseleave="onWeeklyModulePillMouseLeave()"
+                            class="shrink-0 px-2.5 py-1 rounded-lg text-[11px] transition-all duration-150 flex items-center gap-1 select-none cursor-pointer active:scale-95 ${pillClasses}"
+                        >
+                            <span class="w-1.5 h-1.5 rounded-full ${isSelected ? theme.dot : 'bg-slate-400 dark:bg-slate-500'}"></span>
+                            <span>${escapeHtml(abbr)}</span>
+                            ${countBadge}
+                        </button>
+                    `;
+                }).join('');
+
+                let dropdownHtml = '';
+                if (activeWeeklyDropdown.dayIndex === dayIdx && activeWeeklyDropdown.moduleId) {
+                    const targetMod = appState.modules.find(m => m.id === activeWeeklyDropdown.moduleId);
+                    if (targetMod) {
+                        const theme = MODULE_THEMES[targetMod.theme] || MODULE_THEMES.teal;
+                        const tasksListHtml = targetMod.tasks.map((task, tIdx) => {
+                            const hasText = task.text.trim().length > 0;
+                            const isChecked = activeWeeklyDropdown.tempTaskIds.includes(task.id);
+                            const labelText = hasText ? escapeHtml(task.text) : `<span class="italic text-slate-400 dark:text-slate-500">Emplacement vide (Tâche ${tIdx + 1})</span>`;
+                            const subtasks = Array.isArray(task.subtasks) ? task.subtasks : [];
+
+                            const subtasksDropdownHtml = subtasks.length > 0 ? `
+                                <div class="ml-6 pl-2.5 border-l-2 border-indigo-200/80 dark:border-slate-700 space-y-0.5 mt-0.5 mb-1">
+                                    ${subtasks.map((sub, sIdx) => {
+                                        const subHasText = sub.text.trim().length > 0;
+                                        const isSubChecked = activeWeeklyDropdown.tempTaskIds.includes(sub.id);
+                                        const subLabel = subHasText
+                                            ? escapeHtml(sub.text)
+                                            : `<span class="italic text-slate-400 dark:text-slate-500">Sous-tâche ${tIdx + 1}.${sIdx + 1} vide</span>`;
+                                        return `
+                                            <label class="flex items-start gap-2 py-1 px-1.5 rounded-md hover:bg-white/90 dark:hover:bg-slate-800/80 cursor-pointer transition select-none">
+                                                <input
+                                                    type="checkbox"
+                                                    ${isSubChecked ? 'checked' : ''}
+                                                    onchange="toggleWeeklyDropdownSubtask('${task.id}', '${sub.id}', this.checked)"
+                                                    class="mt-0.5 w-3 h-3 rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer shrink-0"
+                                                />
+                                                <span class="text-[11px] leading-snug ${isSubChecked ? 'font-semibold text-indigo-950 dark:text-indigo-200' : 'text-slate-600 dark:text-slate-400'}">
+                                                    <strong class="text-[9px] font-mono text-indigo-400 dark:text-indigo-400 mr-1">↳ ${tIdx + 1}.${sIdx + 1}:</strong>
+                                                    ${subLabel}
+                                                </span>
+                                            </label>
+                                        `;
+                                    }).join('')}
+                                </div>
+                            ` : '';
+
+                            return `
+                                <div class="rounded-lg border border-transparent hover:border-slate-200/70 dark:hover:border-slate-700/80 transition">
+                                    <label class="flex items-start gap-2.5 p-1.5 rounded-lg hover:bg-white/80 dark:hover:bg-slate-800/80 cursor-pointer transition select-none">
+                                        <input
+                                            type="checkbox"
+                                            ${isChecked ? 'checked' : ''}
+                                            onchange="toggleWeeklyDropdownTask('${targetMod.id}', '${task.id}', this.checked)"
+                                            class="mt-0.5 w-3.5 h-3.5 rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer shrink-0"
+                                        />
+                                        <span class="text-xs leading-snug ${isChecked ? 'font-bold text-slate-900 dark:text-white' : 'text-slate-700 dark:text-slate-300'}">
+                                            <strong class="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 mr-1">T${tIdx + 1}:</strong>
+                                            ${labelText}
+                                        </span>
+                                    </label>
+                                    ${subtasksDropdownHtml}
+                                </div>
+                            `;
+                        }).join('');
+
+                        dropdownHtml = `
+                            <div class="weekly-dropdown-enter mt-2 rounded-xl border ${theme.border} bg-slate-50/95 dark:bg-slate-900/95 p-2.5 shadow-md">
+                                <div class="flex items-center justify-between gap-2 pb-2 mb-1.5 border-b border-slate-200/80 dark:border-slate-800">
+                                    <div class="flex items-center gap-1.5 min-w-0">
+                                        <span class="w-2.5 h-2.5 rounded-full ${theme.dot} shrink-0"></span>
+                                        <span class="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                                            ${escapeHtml(targetMod.name)} — ${dayItem.day}
+                                        </span>
+                                    </div>
+                                    <span class="text-[10px] font-medium text-slate-500 dark:text-slate-400 shrink-0">
+                                        Cochez tâches / sous-tâches puis OK
+                                    </span>
+                                </div>
+
+                                <div class="max-h-48 overflow-y-auto space-y-0.5 pr-1">
+                                    ${tasksListHtml}
+                                </div>
+
+                                <div class="flex items-center justify-between gap-2 pt-2 mt-2 border-t border-slate-200/80 dark:border-slate-800">
+                                    <button
+                                        type="button"
+                                        onclick="selectAllWeeklyDropdownTasks('${targetMod.id}')"
+                                        class="text-[11px] font-medium text-indigo-600 dark:text-indigo-400 hover:underline px-1.5 py-0.5"
+                                    >
+                                        Tout cocher (actives)
+                                    </button>
+                                    <div class="flex items-center gap-1.5">
+                                        <button
+                                            type="button"
+                                            onclick="closeWeeklyDropdown()"
+                                            class="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition"
+                                        >
+                                            Annuler
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onclick="confirmWeeklyDropdownSelection()"
+                                            class="px-3.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-600 hover:bg-indigo-500 text-white shadow-xs transition flex items-center gap-1"
+                                        >
+                                            <i data-lucide="check" class="w-3 h-3"></i>
+                                            OK
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        `;
+                    }
+                }
+
+                return `
+                    <div class="bg-white dark:bg-slate-800/95 border border-slate-200/90 dark:border-slate-700 rounded-xl px-3 py-2 shadow-2xs transition">
+                        <div class="flex items-center gap-2.5">
+                            <span class="font-bold text-slate-700 dark:text-slate-200 w-22 shrink-0 text-xs flex items-center gap-1.5">
+                                <span class="w-2 h-2 rounded-full ${hasAnySelection ? 'bg-indigo-500 ring-2 ring-indigo-500/20' : 'bg-slate-300 dark:bg-slate-600'}"></span>
+                                ${dayItem.day}
+                            </span>
+
+                            <div
+                                onwheel="onDayPillsWheel(event, this)"
+                                class="flex-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5"
+                            >
+                                ${pillsHtml}
+                            </div>
+                        </div>
+                        ${dropdownHtml}
+                    </div>
+                `;
+            }).join('');
+
+            lucide.createIcons();
+        }
+
+        function onWeeklyModulePillClick(event, dayIdx, modId) {
+            event.stopPropagation();
+            hideWeeklyModuleTooltip();
+
+            const dayItem = appState.weeklyGoals[dayIdx];
+            if (!dayItem) return;
+            if (!dayItem.selections || typeof dayItem.selections !== 'object') {
+                dayItem.selections = {};
+            }
+
+            const isAlreadySelected = Array.isArray(dayItem.selections[modId]);
+
+            if (isAlreadySelected) {
+                delete dayItem.selections[modId];
+                if (activeWeeklyDropdown.dayIndex === dayIdx && activeWeeklyDropdown.moduleId === modId) {
+                    activeWeeklyDropdown = { dayIndex: null, moduleId: null, tempTaskIds: [] };
+                }
+                const mod = appState.modules.find(m => m.id === modId);
+                saveState(`${mod ? (mod.abbreviation || mod.name) : 'Module'} retiré de ${dayItem.day}`);
+                renderWeeklyGoals();
+                return;
+            }
+
+            if (activeWeeklyDropdown.dayIndex === dayIdx && activeWeeklyDropdown.moduleId === modId) {
+                closeWeeklyDropdown();
+                return;
+            }
+
+            activeWeeklyDropdown = {
+                dayIndex: dayIdx,
+                moduleId: modId,
+                tempTaskIds: []
+            };
+            renderWeeklyGoals();
+        }
+
+        function toggleWeeklyDropdownTask(modId, taskId, isChecked) {
+            const set = new Set(activeWeeklyDropdown.tempTaskIds);
+            const mod = appState.modules.find(m => m.id === modId);
+            const task = mod ? mod.tasks.find(t => t.id === taskId) : null;
+
+            if (isChecked) {
+                set.add(taskId);
+                if (task && Array.isArray(task.subtasks)) {
+                    task.subtasks.forEach(sub => set.add(sub.id));
+                }
+            } else {
+                set.delete(taskId);
+                if (task && Array.isArray(task.subtasks)) {
+                    task.subtasks.forEach(sub => set.delete(sub.id));
+                }
+            }
+            activeWeeklyDropdown.tempTaskIds = Array.from(set);
+            renderWeeklyGoals();
+        }
+
+        function toggleWeeklyDropdownSubtask(parentTaskId, subtaskId, isChecked) {
+            const set = new Set(activeWeeklyDropdown.tempTaskIds);
+            if (isChecked) {
+                set.add(subtaskId);
+            } else {
+                set.delete(subtaskId);
+            }
+            activeWeeklyDropdown.tempTaskIds = Array.from(set);
+            renderWeeklyGoals();
+        }
+
+        function selectAllWeeklyDropdownTasks(modId) {
+            const mod = appState.modules.find(m => m.id === modId);
+            if (!mod) return;
+            const idsToSelect = [];
+            mod.tasks.forEach(t => {
+                const subList = Array.isArray(t.subtasks) ? t.subtasks : [];
+                const hasActiveSub = subList.some(s => s.text.trim() !== '');
+                if (t.text.trim() !== '' || hasActiveSub) {
+                    idsToSelect.push(t.id);
+                }
+                subList.forEach(s => {
+                    if (s.text.trim() !== '') idsToSelect.push(s.id);
+                });
+            });
+            if (idsToSelect.length === 0) {
+                mod.tasks.forEach(t => {
+                    idsToSelect.push(t.id);
+                    if (Array.isArray(t.subtasks)) {
+                        t.subtasks.forEach(s => idsToSelect.push(s.id));
+                    }
+                });
+            }
+            activeWeeklyDropdown.tempTaskIds = idsToSelect;
+            renderWeeklyGoals();
+        }
+
+        function closeWeeklyDropdown() {
+            activeWeeklyDropdown = { dayIndex: null, moduleId: null, tempTaskIds: [] };
+            renderWeeklyGoals();
+        }
+
+        function confirmWeeklyDropdownSelection() {
+            const { dayIndex, moduleId, tempTaskIds } = activeWeeklyDropdown;
+            if (dayIndex === null || !moduleId) return;
+
+            const dayItem = appState.weeklyGoals[dayIndex];
+            if (!dayItem) return;
+            if (!dayItem.selections || typeof dayItem.selections !== 'object') {
+                dayItem.selections = {};
+            }
+
+            dayItem.selections[moduleId] = [...tempTaskIds];
+            const mod = appState.modules.find(m => m.id === moduleId);
+
+            activeWeeklyDropdown = { dayIndex: null, moduleId: null, tempTaskIds: [] };
+            saveState(`${mod ? (mod.abbreviation || mod.name) : 'Module'} validé pour ${dayItem.day}`);
+            renderWeeklyGoals();
+        }
+
+        function onWeeklyModulePillMouseEnter(event, dayIdx, modId) {
+            hideWeeklyModuleTooltip();
+
+            const dayItem = appState.weeklyGoals[dayIdx];
+            if (!dayItem || !dayItem.selections || !Array.isArray(dayItem.selections[modId])) {
+                return;
+            }
+
+            const targetEl = event.currentTarget;
+            weeklyTooltipTimer = setTimeout(() => {
+                showWeeklyModuleTooltip(targetEl, dayIdx, modId);
+            }, 950);
+        }
+
+        function onWeeklyModulePillMouseLeave() {
+            hideWeeklyModuleTooltip();
+        }
+
+        function showWeeklyModuleTooltip(anchorEl, dayIdx, modId) {
+            const dayItem = appState.weeklyGoals[dayIdx];
+            const mod = appState.modules.find(m => m.id === modId);
+            if (!dayItem || !mod || !dayItem.selections || !Array.isArray(dayItem.selections[modId])) return;
+
+            const selectedIdSet = new Set(dayItem.selections[modId]);
+            const tooltip = document.getElementById('weeklyModuleTooltip');
+            const titleEl = document.getElementById('tooltipModuleTitle');
+            const dayBadgeEl = document.getElementById('tooltipDayBadge');
+            const dotEl = document.getElementById('tooltipModuleDot');
+            const listEl = document.getElementById('tooltipTasksList');
+
+            const theme = MODULE_THEMES[mod.theme] || MODULE_THEMES.teal;
+            dotEl.className = `w-2.5 h-2.5 rounded-full ${theme.dot}`;
+            titleEl.textContent = `${mod.name} (${mod.abbreviation || getDefaultAbbreviation(mod.id, mod.name)})`;
+            dayBadgeEl.textContent = dayItem.day;
+
+            const chosenHierarchy = [];
+            mod.tasks.forEach((t, idx) => {
+                const isParentSelected = selectedIdSet.has(t.id);
+                const subtasks = Array.isArray(t.subtasks) ? t.subtasks : [];
+                const selectedSubs = [];
+
+                subtasks.forEach((sub, sIdx) => {
+                    if (selectedIdSet.has(sub.id)) {
+                        const subLabel = sub.text.trim() !== '' ? sub.text.trim() : `Sous-tâche ${idx + 1}.${sIdx + 1} (sans intitulé)`;
+                        selectedSubs.push({
+                            code: `${idx + 1}.${sIdx + 1}`,
+                            text: subLabel,
+                            done: sub.done
+                        });
+                    }
+                });
+
+                if (isParentSelected || selectedSubs.length > 0) {
+                    const label = t.text.trim() !== '' ? t.text.trim() : `Tâche ${idx + 1} (sans intitulé)`;
+                    chosenHierarchy.push({
+                        num: idx + 1,
+                        text: label,
+                        done: t.done,
+                        isParentSelected,
+                        subtasks: selectedSubs
+                    });
+                }
+            });
+
+            if (chosenHierarchy.length === 0) {
+                listEl.innerHTML = `
+                    <li class="text-slate-300 italic flex items-center gap-1.5">
+                        <span class="w-1.5 h-1.5 rounded-full bg-indigo-400"></span>
+                        Module prévu (aucune tâche spécifique cochée)
+                    </li>
+                `;
+            } else {
+                listEl.innerHTML = chosenHierarchy.map(item => {
+                    const subsHtml = item.subtasks.length > 0 ? `
+                        <ul class="mt-1 ml-3.5 pl-2 border-l border-slate-700 space-y-0.5">
+                            ${item.subtasks.map(sub => `
+                                <li class="flex items-start gap-1.5 text-[10px]">
+                                    <span class="text-emerald-400 font-mono font-semibold shrink-0">↳ ${sub.code} :</span>
+                                    <span class="${sub.done ? 'line-through text-slate-400' : 'text-slate-200'}">${escapeHtml(sub.text)}</span>
+                                </li>
+                            `).join('')}
+                        </ul>
+                    ` : '';
+
+                    return `
+                        <li class="space-y-0.5">
+                            <div class="flex items-start gap-1.5">
+                                <span class="text-indigo-400 font-bold shrink-0">• T${item.num} :</span>
+                                <span class="${item.done ? 'line-through text-slate-400' : 'text-slate-100 font-medium'}">${escapeHtml(item.text)}</span>
+                            </div>
+                            ${subsHtml}
+                        </li>
+                    `;
+                }).join('');
+            }
+
+            tooltip.classList.remove('hidden');
+            const rect = anchorEl.getBoundingClientRect();
+            const tooltipWidth = 280;
+            const leftPos = Math.max(12, Math.min(window.innerWidth - tooltipWidth - 12, rect.left));
+            const topPos = Math.min(window.innerHeight - 160, rect.bottom + 8);
+
+            tooltip.style.left = `${leftPos}px`;
+            tooltip.style.top = `${topPos}px`;
+            requestAnimationFrame(() => {
+                tooltip.classList.remove('opacity-0');
+                tooltip.classList.add('opacity-100');
+            });
+        }
+
+        function hideWeeklyModuleTooltip() {
+            if (weeklyTooltipTimer) {
+                clearTimeout(weeklyTooltipTimer);
+                weeklyTooltipTimer = null;
+            }
+            const tooltip = document.getElementById('weeklyModuleTooltip');
+            if (!tooltip) return;
+            tooltip.classList.remove('opacity-100');
+            tooltip.classList.add('opacity-0');
+            tooltip.classList.add('hidden');
+        }
+
+        /********************************************************************
+         * 3. RENDU DE LA TO-DO LIST (MODULES, TÂCHES & SOUS-TÂCHES HIÉRARCHIQUES)
+         ********************************************************************/
+        let prioritySortDebounceTimer = null;
+
+        function renderModules() {
+            sortModulesByPriority();
+
+            const container = document.getElementById('modulesContainer');
+            let filledTasksCount = 0;
+
+            container.innerHTML = appState.modules.map((mod) => {
+                const theme = MODULE_THEMES[mod.theme] || MODULE_THEMES.teal;
+                const nonEmptyCount = mod.tasks.filter(t => t.text.trim() !== '' || (Array.isArray(t.subtasks) && t.subtasks.some(s => s.text.trim() !== ''))).length;
+                filledTasksCount += nonEmptyCount;
+                const hasPriority = mod.priority !== '' && mod.priority !== null && typeof mod.priority !== 'undefined' && !isNaN(Number(mod.priority));
+
+                const tasksHtml = mod.tasks.map((task, idx) => {
+                    const subtasks = Array.isArray(task.subtasks) ? task.subtasks : [];
+                    const hasText = task.text.trim().length > 0 || subtasks.length > 0;
+
+                    const subtasksHtml = subtasks.length > 0 ? `
+                        <div class="ml-7 pl-2.5 border-l-2 border-indigo-200/80 dark:border-slate-700 space-y-1 mt-1">
+                            ${subtasks.map((sub, subIdx) => {
+                                const subHasText = sub.text.trim().length > 0;
+                                return `
+                                    <div
+                                        data-mod-id="${mod.id}"
+                                        data-parent-task-id="${task.id}"
+                                        data-subtask-id="${sub.id}"
+                                        class="subtask-row-item group/sub flex items-center gap-1.5 px-2 py-1 rounded-lg border ${subHasText ? 'bg-slate-50/90 dark:bg-slate-800/80 border-slate-200/80 dark:border-slate-700/80' : 'bg-slate-50/40 dark:bg-slate-800/30 border-slate-100 dark:border-slate-800/60'} hover:border-indigo-300 dark:hover:border-slate-600 transition"
+                                        draggable="true"
+                                        ondragstart="onSubtaskDragStart(event, '${mod.id}', '${task.id}', '${sub.id}')"
+                                        ondragover="onSubtaskRowDragOver(event, '${mod.id}', '${task.id}', '${sub.id}')"
+                                        ondragleave="onTaskRowDragLeave(event)"
+                                        ondrop="onSubtaskRowDrop(event, '${mod.id}', '${task.id}', '${sub.id}')"
+                                        ondragend="onDragEndCleanup()"
+                                    >
+                                        <div class="cursor-grab active:cursor-grabbing text-slate-300 dark:text-slate-600 hover:text-indigo-500" title="Glisser pour réordonner la sous-tâche ou la planifier">
+                                            <i data-lucide="grip-vertical" class="w-3 h-3"></i>
+                                        </div>
+
+                                        <input
+                                            type="checkbox"
+                                            ${sub.done ? 'checked' : ''}
+                                            onchange="toggleSubtaskDone('${mod.id}', '${task.id}', '${sub.id}')"
+                                            class="w-3 h-3 rounded text-indigo-600 focus:ring-0 cursor-pointer shrink-0"
+                                        />
+
+                                        <span class="text-[10px] font-mono font-bold text-indigo-500 dark:text-indigo-400 shrink-0">
+                                            ↳ ${idx + 1}.${subIdx + 1}
+                                        </span>
+
+                                        <input
+                                            type="text"
+                                            id="subtaskInput_${sub.id}"
+                                            value="${escapeHtml(sub.text)}"
+                                            placeholder="Ajouter une sous-tâche..."
+                                            oninput="updateSubtaskText('${mod.id}', '${task.id}', '${sub.id}', this.value)"
+                                            onkeydown="if(event.key==='Enter'){ event.preventDefault(); addSubtaskSlot('${mod.id}', '${task.id}'); }"
+                                            class="flex-1 text-[11px] bg-transparent focus:outline-none ${sub.done ? 'line-through text-slate-400 dark:text-slate-500' : 'text-slate-700 dark:text-slate-200 font-medium'}"
+                                        />
+
+                                        <button
+                                            onclick="openQuickScheduleSubtaskModal('${mod.id}', '${task.id}', '${sub.id}')"
+                                            class="opacity-0 group-hover/sub:opacity-100 focus:opacity-100 p-0.5 rounded hover:bg-indigo-50 dark:hover:bg-indigo-950 text-indigo-600 dark:text-indigo-400 transition shrink-0"
+                                            title="Planifier cette sous-tâche"
+                                        >
+                                            <i data-lucide="calendar-plus" class="w-3 h-3"></i>
+                                        </button>
+
+                                        <button
+                                            onclick="deleteSubtaskSlot('${mod.id}', '${task.id}', '${sub.id}')"
+                                            class="opacity-0 group-hover/sub:opacity-100 focus:opacity-100 p-0.5 rounded hover:bg-rose-50 dark:hover:bg-rose-950 text-slate-400 hover:text-rose-600 transition shrink-0"
+                                            title="Supprimer cette sous-tâche"
+                                        >
+                                            <i data-lucide="x" class="w-3 h-3"></i>
+                                        </button>
+                                    </div>
+                                `;
+                            }).join('')}
+                        </div>
+                    ` : '';
+
+                    return `
+                        <div class="space-y-0.5">
+                            <div
+                                data-mod-id="${mod.id}"
+                                data-task-id="${task.id}"
+                                data-task-idx="${idx}"
+                                class="task-row-item group flex items-center gap-1.5 p-1.5 rounded-xl border ${hasText ? 'bg-white dark:bg-slate-800/90 border-slate-200 dark:border-slate-700 shadow-2xs' : 'bg-slate-50/60 dark:bg-slate-800/40 border-slate-100 dark:border-slate-800'} hover:border-slate-300 dark:hover:border-slate-600 transition"
+                                draggable="true"
+                                ondragstart="onTaskDragStart(event, '${mod.id}', '${task.id}', ${idx})"
+                                ondragover="onTaskRowDragOver(event, '${mod.id}', '${task.id}')"
+                                ondragleave="onTaskRowDragLeave(event)"
+                                ondrop="onTaskRowDrop(event, '${mod.id}', '${task.id}')"
+                                ondragend="onDragEndCleanup()"
+                            >
+                                <div class="cursor-grab active:cursor-grabbing text-slate-300 dark:text-slate-600 hover:text-slate-500 px-0.5" title="Glisser pour réorganiser l'ordre ou déposer sur le planning">
+                                    <i data-lucide="grip-vertical" class="w-3.5 h-3.5"></i>
+                                </div>
+
+                                <input
+                                    type="checkbox"
+                                    ${task.done ? 'checked' : ''}
+                                    onchange="toggleTaskDone('${mod.id}', '${task.id}')"
+                                    class="w-3.5 h-3.5 rounded text-indigo-600 focus:ring-0 cursor-pointer shrink-0"
+                                />
+
+                                <span class="text-[11px] font-semibold text-slate-400 dark:text-slate-500 shrink-0 w-13">
+                                    Tâche ${idx + 1} :
+                                </span>
+
+                                <input
+                                    type="text"
+                                    value="${escapeHtml(task.text)}"
+                                    placeholder="Ajouter une tâche..."
+                                    oninput="updateTaskText('${mod.id}', '${task.id}', this.value)"
+                                    class="flex-1 text-xs bg-transparent focus:outline-none ${task.done ? 'line-through text-slate-400 dark:text-slate-500' : 'text-slate-800 dark:text-slate-100 font-medium'}"
+                                />
+
+                                <button
+                                    onclick="addSubtaskSlot('${mod.id}', '${task.id}')"
+                                    class="opacity-70 group-hover:opacity-100 focus:opacity-100 px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-700/70 hover:bg-indigo-50 dark:hover:bg-indigo-950 text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 text-[10px] font-bold transition flex items-center gap-0.5 shrink-0"
+                                    title="Ajouter une sous-tâche à Tâche ${idx + 1}"
+                                >
+                                    <span>↳</span><span>+</span>
+                                </button>
+
+                                <button
+                                    onclick="openQuickScheduleModal('${mod.id}', '${task.id}')"
+                                    class="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-lg hover:bg-indigo-50 dark:hover:bg-indigo-950 text-indigo-600 dark:text-indigo-400 transition shrink-0"
+                                    title="Planifier cette tâche"
+                                >
+                                    <i data-lucide="calendar-plus" class="w-3.5 h-3.5"></i>
+                                </button>
+
+                                <button
+                                    onclick="deleteTaskSlot('${mod.id}', '${task.id}')"
+                                    class="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950 text-slate-400 hover:text-rose-600 transition shrink-0"
+                                    title="Supprimer cette tâche et ses sous-tâches"
+                                >
+                                    <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                                </button>
+                            </div>
+                            ${subtasksHtml}
+                        </div>
+                    `;
+                }).join('');
+
+                return `
+                    <div class="rounded-2xl border ${theme.border} bg-white dark:bg-slate-900 overflow-hidden shadow-2xs transition">
+                        <div
+                            onclick="toggleModuleAccordion('${mod.id}')"
+                            class="px-3 py-2 ${theme.headerBg} flex items-center justify-between gap-2 cursor-pointer select-none transition"
+                        >
+                            <div class="flex items-center gap-2 min-w-0 flex-1">
+                                <div
+                                    onclick="event.stopPropagation()"
+                                    class="flex items-center gap-1 px-1.5 py-0.5 rounded-lg bg-white/90 dark:bg-slate-900/90 border ${theme.border} shadow-2xs shrink-0 focus-within:ring-2 focus-within:ring-indigo-500"
+                                    title="Priorité du module : plus le numéro est petit (ex: 1), plus ce module s'affiche en haut"
+                                >
+                                    <span class="text-[9px] font-extrabold uppercase tracking-tighter text-slate-400 dark:text-slate-400 select-none">Prio</span>
+                                    <input
+                                        type="number"
+                                        id="prioInput_${mod.id}"
+                                        value="${hasPriority ? escapeHtml(mod.priority) : ''}"
+                                        placeholder="-"
+                                        oninput="onModulePriorityInput('${mod.id}', this.value)"
+                                        onchange="applyModulePrioritySort('${mod.id}', this.value)"
+                                        onblur="applyModulePrioritySort('${mod.id}', this.value)"
+                                        onkeydown="if(event.key==='Enter'){ event.preventDefault(); this.blur(); }"
+                                        class="priority-input w-9 text-center font-mono font-extrabold text-xs text-slate-800 dark:text-white bg-transparent focus:outline-none"
+                                    />
+                                </div>
+
+                                <button
+                                    onclick="event.stopPropagation(); cycleModuleTheme('${mod.id}')"
+                                    class="w-3.5 h-3.5 rounded-full ${theme.dot} shadow-xs shrink-0 ring-2 ring-white/80 hover:scale-110 transition"
+                                    title="Changer la couleur du module"
+                                ></button>
+
+                                <input
+                                    type="text"
+                                    value="${escapeHtml(mod.name)}"
+                                    onclick="event.stopPropagation()"
+                                    oninput="updateModuleName('${mod.id}', this.value)"
+                                    class="font-bold text-xs sm:text-sm ${theme.text} bg-transparent border border-transparent hover:border-black/15 focus:border-indigo-500 focus:bg-white/80 rounded px-1.5 py-0.5 min-w-0 flex-1 focus:outline-none transition"
+                                    title="Cliquez pour renommer ce module"
+                                />
+
+                                <input
+                                    type="text"
+                                    maxlength="10"
+                                    value="${escapeHtml(mod.abbreviation || getDefaultAbbreviation(mod.id, mod.name))}"
+                                    onclick="event.stopPropagation()"
+                                    oninput="updateModuleAbbreviation('${mod.id}', this.value)"
+                                    class="w-14 text-center text-[10px] font-extrabold uppercase tracking-tight px-1.5 py-0.5 rounded bg-white/75 dark:bg-slate-900/80 ${theme.text} border ${theme.border} focus:outline-none focus:ring-2 focus:ring-indigo-500 shrink-0"
+                                    title="Abréviation du module utilisée dans les Objectifs de la semaine"
+                                />
+
+                                <span id="modBadge_${mod.id}" class="text-[11px] font-semibold px-2 py-0.5 rounded-full ${theme.badge} shrink-0">
+                                    ${nonEmptyCount}/${mod.tasks.length}
+                                </span>
+                            </div>
+                            <div class="flex items-center gap-1 shrink-0">
+                                <button
+                                    onclick="event.stopPropagation(); addTaskSlot('${mod.id}')"
+                                    class="text-xs font-medium px-2 py-0.5 rounded-lg bg-white/80 hover:bg-white ${theme.text} border ${theme.border} shadow-2xs flex items-center gap-1 transition"
+                                    title="Ajouter un emplacement de tâche"
+                                >
+                                    <i data-lucide="plus" class="w-3 h-3"></i> Tâche
+                                </button>
+                                <button
+                                    onclick="event.stopPropagation(); requestDeleteModule('${mod.id}')"
+                                    class="p-1 rounded-lg bg-white/70 hover:bg-rose-100 text-slate-500 hover:text-rose-600 border ${theme.border} transition"
+                                    title="Supprimer ce module"
+                                >
+                                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                                </button>
+                                <div class="p-1 text-slate-600">
+                                    <i data-lucide="${mod.open ? 'chevron-up' : 'chevron-down'}" class="w-4 h-4"></i>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="${mod.open ? 'block' : 'hidden'} p-2.5 space-y-1.5 bg-white dark:bg-slate-900">
+                            ${tasksHtml}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            document.getElementById('totalTasksCounter').textContent = `${filledTasksCount} tâche${filledTasksCount > 1 ? 's' : ''} active${filledTasksCount > 1 ? 's' : ''}`;
+            lucide.createIcons();
+        }
+
+        function onModulePriorityInput(modId, rawValue) {
+            const mod = appState.modules.find(m => m.id === modId);
+            if (!mod) return;
+            const trimmed = String(rawValue).trim();
+            mod.priority = trimmed === '' ? '' : Number(trimmed);
+            saveState();
+
+            if (prioritySortDebounceTimer) clearTimeout(prioritySortDebounceTimer);
+            prioritySortDebounceTimer = setTimeout(() => {
+                sortModulesByPriority();
+                renderModules();
+                renderWeeklyGoals();
+                const inputEl = document.getElementById(`prioInput_${modId}`);
+                if (inputEl) {
+                    inputEl.focus();
+                }
+            }, 650);
+        }
+
+        function applyModulePrioritySort(modId, rawValue) {
+            if (prioritySortDebounceTimer) {
+                clearTimeout(prioritySortDebounceTimer);
+                prioritySortDebounceTimer = null;
+            }
+            const mod = appState.modules.find(m => m.id === modId);
+            if (!mod) return;
+            const trimmed = String(rawValue).trim();
+            mod.priority = trimmed === '' ? '' : Number(trimmed);
+            sortModulesByPriority();
+            saveState('Ordre de priorité mis à jour');
+            renderModules();
+            renderWeeklyGoals();
+        }
+
+        function updateModuleName(modId, newName) {
+            const mod = appState.modules.find(m => m.id === modId);
+            if (!mod) return;
+            mod.name = newName;
+            appState.schedule.forEach(ev => {
+                if (ev.moduleId === modId) {
+                    ev.moduleName = newName || 'Module';
+                }
+            });
+            saveState();
+            renderScheduledEvents();
+        }
+
+        function updateModuleAbbreviation(modId, newAbbr) {
+            const mod = appState.modules.find(m => m.id === modId);
+            if (!mod) return;
+            mod.abbreviation = newAbbr;
+            saveState();
+            renderWeeklyGoals();
+        }
+
+        function autoFillModuleAbbreviation(nameVal) {
+            const abbrInput = document.getElementById('newModuleAbbrInput');
+            if (!abbrInput || abbrInput.dataset.manuallyEdited === 'true') return;
+            const trimmed = String(nameVal || '').trim();
+            if (!trimmed) {
+                abbrInput.value = '';
+                return;
+            }
+            abbrInput.value = getDefaultAbbreviation('', trimmed);
+        }
+
+        function cycleModuleTheme(modId) {
+            const mod = appState.modules.find(m => m.id === modId);
+            if (!mod) return;
+            const currentIdx = THEME_CYCLE_KEYS.indexOf(mod.theme);
+            const nextTheme = THEME_CYCLE_KEYS[(currentIdx + 1) % THEME_CYCLE_KEYS.length];
+            mod.theme = nextTheme;
+            appState.schedule.forEach(ev => {
+                if (ev.moduleId === modId) ev.theme = nextTheme;
+            });
+            saveState('Couleur du module modifiée');
+            renderModules();
+            renderWeeklyGoals();
+            renderScheduledEvents();
+        }
+
+        function openAddModuleModal() {
+            document.getElementById('newModuleNameInput').value = '';
+            const abbrInput = document.getElementById('newModuleAbbrInput');
+            if (abbrInput) {
+                abbrInput.value = '';
+                abbrInput.dataset.manuallyEdited = 'false';
+                abbrInput.oninput = () => { abbrInput.dataset.manuallyEdited = 'true'; };
+            }
+            const prioInput = document.getElementById('newModulePriorityInput');
+            if (prioInput) {
+                const finiteWeights = appState.modules
+                    .map(m => getModulePriorityWeight(m.priority))
+                    .filter(w => Number.isFinite(w));
+                const maxCurrent = finiteWeights.length > 0 ? Math.max(...finiteWeights) : 0;
+                prioInput.value = maxCurrent + 1;
+            }
+            const modal = document.getElementById('addModuleModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            setTimeout(() => document.getElementById('newModuleNameInput').focus(), 50);
+        }
+
+        function closeAddModuleModal() {
+            const modal = document.getElementById('addModuleModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function confirmAddModule() {
+            const nameInput = document.getElementById('newModuleNameInput').value.trim();
+            const abbrInput = document.getElementById('newModuleAbbrInput').value.trim();
+            const themeSelect = document.getElementById('newModuleThemeSelect').value;
+            const prioRaw = document.getElementById('newModulePriorityInput').value.trim();
+            const priorityVal = prioRaw === '' ? '' : Number(prioRaw);
+            const finalName = nameInput || `Nouveau Module ${appState.modules.length + 1}`;
+            const finalAbbr = abbrInput || getDefaultAbbreviation('', finalName);
+            const newId = `mod_${Date.now()}`;
+
+            appState.modules.push({
+                id: newId,
+                name: finalName,
+                abbreviation: finalAbbr,
+                theme: themeSelect || 'teal',
+                priority: isNaN(priorityVal) ? '' : priorityVal,
+                open: true,
+                tasks: createInitialTasks(newId, [])
+            });
+
+            sortModulesByPriority();
+            saveState(`Module "${finalName}" (${finalAbbr}) créé`);
+            closeAddModuleModal();
+            renderModules();
+            renderWeeklyGoals();
+        }
+
+        function requestDeleteModule(modId) {
+            const mod = appState.modules.find(m => m.id === modId);
+            if (!mod) return;
+            const titleEl = document.getElementById('confirmModalTitle');
+            const textEl = document.getElementById('confirmModalText');
+            const btnEl = document.getElementById('confirmModalActionBtn');
+
+            titleEl.textContent = `Supprimer le module "${mod.name}" ?`;
+            textEl.textContent = 'Toutes les tâches associées à ce module dans la To-Do List seront supprimées.';
+            btnEl.onclick = () => {
+                appState.modules = appState.modules.filter(m => m.id !== modId);
+                appState.weeklyGoals.forEach(d => {
+                    if (d.selections && d.selections[modId]) {
+                        delete d.selections[modId];
+                    }
+                });
+                saveState('Module supprimé');
+                renderModules();
+                renderWeeklyGoals();
+                closeConfirmModal();
+            };
+
+            const modal = document.getElementById('confirmModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function toggleModuleAccordion(modId) {
+            const mod = appState.modules.find(m => m.id === modId);
+            if (mod) {
+                mod.open = !mod.open;
+                saveState();
+                renderModules();
+            }
+        }
+
+        function expandCollapseAll() {
+            const anyClosed = appState.modules.some(m => !m.open);
+            appState.modules.forEach(m => m.open = anyClosed);
+            saveState();
+            renderModules();
+        }
+
+        function updateTaskText(modId, taskId, newText) {
+            const mod = appState.modules.find(m => m.id === modId);
+            if (!mod) return;
+            const task = mod.tasks.find(t => t.id === taskId);
+            if (!task) return;
+            task.text = newText;
+            saveState();
+
+            const badge = document.getElementById(`modBadge_${modId}`);
+            if (badge) {
+                const nonEmpty = mod.tasks.filter(t => t.text.trim() !== '' || (Array.isArray(t.subtasks) && t.subtasks.some(s => s.text.trim() !== ''))).length;
+                badge.textContent = `${nonEmpty}/${mod.tasks.length}`;
+            }
+            const totalFilled = appState.modules.reduce((acc, m) => acc + m.tasks.filter(t => t.text.trim() !== '' || (Array.isArray(t.subtasks) && t.subtasks.some(s => s.text.trim() !== ''))).length, 0);
+            document.getElementById('totalTasksCounter').textContent = `${totalFilled} tâche${totalFilled > 1 ? 's' : ''} active${totalFilled > 1 ? 's' : ''}`;
+
+            if (activeWeeklyDropdown.moduleId === modId) {
+                renderWeeklyGoals();
+            }
+        }
+
+        function toggleTaskDone(modId, taskId) {
+            const mod = appState.modules.find(m => m.id === modId);
+            if (!mod) return;
+            const task = mod.tasks.find(t => t.id === taskId);
+            if (!task) return;
+            task.done = !task.done;
+            saveState('État de la tâche mis à jour');
+            renderModules();
+        }
+
+        function addTaskSlot(modId) {
+            const mod = appState.modules.find(m => m.id === modId);
+            if (!mod) return;
+            mod.open = true;
+            mod.tasks.push({
+                id: `${modId}_t_${generateUniqueItemId('task')}`,
+                text: '',
+                done: false,
+                subtasks: []
+            });
+            saveState('Emplacement ajouté');
+            renderModules();
+            if (activeWeeklyDropdown.moduleId === modId) {
+                renderWeeklyGoals();
+            }
+        }
+
+        function deleteTaskSlot(modId, taskId) {
+            const mod = appState.modules.find(m => m.id === modId);
+            if (!mod) return;
+            mod.tasks = mod.tasks.filter(t => t.id !== taskId);
+            syncWeeklyGoalsWithModules(appState);
+            saveState('Emplacement supprimé');
+            renderModules();
+            renderWeeklyGoals();
+        }
+
+        function addSubtaskSlot(modId, taskId) {
+            const mod = appState.modules.find(m => m.id === modId);
+            if (!mod) return;
+            const task = mod.tasks.find(t => t.id === taskId);
+            if (!task) return;
+            if (!Array.isArray(task.subtasks)) task.subtasks = [];
+
+            const newSubId = `${taskId}_sub_${generateUniqueItemId('s')}`;
+            task.subtasks.push({
+                id: newSubId,
+                text: '',
+                done: false
+            });
+
+            saveState('Sous-tâche ajoutée');
+            renderModules();
+            if (activeWeeklyDropdown.moduleId === modId) {
+                renderWeeklyGoals();
+            }
+            setTimeout(() => {
+                const inputEl = document.getElementById(`subtaskInput_${newSubId}`);
+                if (inputEl) inputEl.focus();
+            }, 30);
+        }
+
+        function updateSubtaskText(modId, taskId, subtaskId, newText) {
+            const mod = appState.modules.find(m => m.id === modId);
+            if (!mod) return;
+            const task = mod.tasks.find(t => t.id === taskId);
+            if (!task || !Array.isArray(task.subtasks)) return;
+            const sub = task.subtasks.find(s => s.id === subtaskId);
+            if (!sub) return;
+
+            sub.text = newText;
+            saveState();
+
+            if (activeWeeklyDropdown.moduleId === modId) {
+                renderWeeklyGoals();
+            }
+        }
+
+        function toggleSubtaskDone(modId, taskId, subtaskId) {
+            const mod = appState.modules.find(m => m.id === modId);
+            if (!mod) return;
+            const task = mod.tasks.find(t => t.id === taskId);
+            if (!task || !Array.isArray(task.subtasks)) return;
+            const sub = task.subtasks.find(s => s.id === subtaskId);
+            if (!sub) return;
+
+            sub.done = !sub.done;
+            saveState('État de la sous-tâche mis à jour');
+            renderModules();
+        }
+
+        function deleteSubtaskSlot(modId, taskId, subtaskId) {
+            const mod = appState.modules.find(m => m.id === modId);
+            if (!mod) return;
+            const task = mod.tasks.find(t => t.id === taskId);
+            if (!task || !Array.isArray(task.subtasks)) return;
+
+            task.subtasks = task.subtasks.filter(s => s.id !== subtaskId);
+            syncWeeklyGoalsWithModules(appState);
+            saveState('Sous-tâche supprimée');
+            renderModules();
+            renderWeeklyGoals();
+        }
+
+        /********************************************************************
+         * 4. RENDU DE LA GRILLE HORAIRE (00:00 -> 23:45 par 15 minutes)
+         ********************************************************************/
+        function slotIndexToTime(slotIndex) {
+            const normalized = ((slotIndex % TOTAL_SLOTS) + TOTAL_SLOTS) % TOTAL_SLOTS;
+            const totalMins = normalized * 15;
+            const h = Math.floor(totalMins / 60);
+            const m = totalMins % 60;
+            return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+        }
+
+        function formatDurationLabel(durationSlots) {
+            const totalMins = durationSlots * 15;
+            const h = Math.floor(totalMins / 60);
+            const m = totalMins % 60;
+            if (h > 0 && m > 0) return `${h}h${String(m).padStart(2, '0')}`;
+            if (h > 0) return `${h}h00`;
+            return `${m} min`;
+        }
+
+        // Contrainte Pomodoro : multiple de 30 minutes (minimum 2 créneaux de 15m)
+        function enforcePomodoroMultiple(slots) {
+            const num = Math.max(2, parseInt(slots, 10) || 2);
+            return num % 2 === 0 ? num : num + 1;
+        }
+
+        function buildTimelineGrid() {
+            const grid = document.getElementById('timelineGrid');
+            if (!grid) return;
+
+            let html = '';
+            for (let i = 0; i < TOTAL_SLOTS; i++) {
+                const timeStart = slotIndexToTime(i);
+                const timeEnd = slotIndexToTime(i + 1);
+                const isFullHour = i % 4 === 0;
+                const isHalfHour = i % 4 === 2;
+
+                let borderClass = 'border-b border-dotted border-slate-200/70 dark:border-slate-800/70';
+                let rowBgClass = i % 2 === 0 ? 'bg-white dark:bg-slate-900' : 'bg-slate-50/50 dark:bg-slate-900/50';
+                let timeLabelHtml = '';
+
+                if (isFullHour) {
+                    borderClass = 'border-t-2 border-b border-slate-300 dark:border-slate-700 border-b-slate-200/70 dark:border-b-slate-800/70';
+                    rowBgClass = 'bg-indigo-50/25 dark:bg-indigo-950/20';
+                    timeLabelHtml = `
+                        <span class="font-bold text-xs text-slate-800 dark:text-slate-100">${timeStart}</span>
+                        <span class="text-[9px] font-semibold px-1 py-0 rounded bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-400">H</span>
+                    `;
+                } else if (isHalfHour) {
+                    borderClass = 'border-t border-dashed border-slate-300 dark:border-slate-700 border-b border-dotted border-b-slate-200/70 dark:border-b-slate-800/70';
+                    timeLabelHtml = `
+                        <span class="font-semibold text-[11px] text-indigo-600 dark:text-indigo-400">${timeStart}</span>
+                    `;
+                } else {
+                    timeLabelHtml = `
+                        <span class="font-mono text-[10px] text-slate-400 dark:text-slate-500">${timeStart}</span>
+                    `;
+                }
+
+                html += `
+                    <div
+                        data-slot="${i}"
+                        onclick="onEmptySlotClick(${i})"
+                        ondragover="onSlotDragOver(event, ${i})"
+                        ondragleave="onSlotDragLeave(event)"
+                        ondrop="onSlotDrop(event, ${i})"
+                        class="slot-row group flex items-center ${borderClass} ${rowBgClass} hover:bg-indigo-50/60 dark:hover:bg-indigo-950/40 transition-colors cursor-pointer select-none"
+                    >
+                        <div class="w-24 sm:w-28 shrink-0 pr-3 pl-2 h-full flex items-center justify-end gap-1.5 border-r border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/90">
+                            ${timeLabelHtml}
+                        </div>
+                        <div class="flex-1 h-full px-3 flex items-center justify-between">
+                            <span class="opacity-0 group-hover:opacity-100 text-[10px] font-medium text-indigo-500 dark:text-indigo-400 transition-opacity">
+                                + Planifier sur ${timeStart} – ${timeEnd}
+                            </span>
+                            <span class="text-[9px] font-mono text-slate-300 dark:text-slate-700 group-hover:text-indigo-400">
+                                ${timeStart} - ${timeEnd}
+                            </span>
+                        </div>
+                    </div>
+                `;
+            }
+
+            grid.innerHTML = html;
+        }
+
+        /********************************************************************
+         * 5. RENDU DES ÉVÉNEMENTS PLANIFIÉS (AVEC CONTINUITÉ APRÈS MINUIT)
+         ********************************************************************/
+        function renderScheduledEvents() {
+            const layer = document.getElementById('scheduledEventsLayer');
+            if (!layer) return;
+
+            let totalMinutes = 0;
+            let hasLongBlockWithoutBreak = false;
+
+            const segmentsToRender = [];
+
+            appState.schedule.forEach(ev => {
+                const durSlots = enforcePomodoroMultiple(ev.durationSlots);
+                ev.durationSlots = durSlots;
+                totalMinutes += durSlots * 15;
+
+                if (ev.moduleId !== 'repos' && durSlots > 8) {
+                    hasLongBlockWithoutBreak = true;
+                }
+
+                const start = ((ev.startSlot % TOTAL_SLOTS) + TOTAL_SLOTS) % TOTAL_SLOTS;
+                ev.startSlot = start;
+
+                if (start + durSlots <= TOTAL_SLOTS) {
+                    segmentsToRender.push({
+                        event: ev,
+                        segmentStart: start,
+                        segmentSlots: durSlots,
+                        isContinuation: false,
+                        wrapsMidnight: false
+                    });
+                } else {
+                    const firstPartSlots = TOTAL_SLOTS - start;
+                    const secondPartSlots = (start + durSlots) - TOTAL_SLOTS;
+
+                    segmentsToRender.push({
+                        event: ev,
+                        segmentStart: start,
+                        segmentSlots: firstPartSlots,
+                        isContinuation: false,
+                        wrapsMidnight: true
+                    });
+
+                    if (secondPartSlots > 0) {
+                        segmentsToRender.push({
+                            event: ev,
+                            segmentStart: 0,
+                            segmentSlots: Math.min(TOTAL_SLOTS, secondPartSlots),
+                            isContinuation: true,
+                            wrapsMidnight: true
+                        });
+                    }
+                }
+            });
+
+            const hours = Math.floor(totalMinutes / 60);
+            const mins = totalMinutes % 60;
+            document.getElementById('totalPlannedHours').textContent = `${hours}h${String(mins).padStart(2, '0')}`;
+            const pomoBlocks = Math.round(totalMinutes / 30);
+            document.getElementById('pomodoroCountBadge').textContent = `${pomoBlocks} bloc${pomoBlocks > 1 ? 's' : ''} (30m)`;
+
+            const alertBadge = document.getElementById('rhythmAlertBadge');
+            if (alertBadge) {
+                if (hasLongBlockWithoutBreak) {
+                    alertBadge.classList.remove('hidden');
+                } else {
+                    alertBadge.classList.add('hidden');
+                }
+            }
+
+            layer.innerHTML = segmentsToRender.map(seg => {
+                const ev = seg.event;
+                const theme = MODULE_THEMES[ev.theme] || MODULE_THEMES.teal;
+                const topPx = seg.segmentStart * SLOT_HEIGHT + 1;
+                const heightPx = Math.max(28, seg.segmentSlots * SLOT_HEIGHT - 2);
+
+                const overallStartLabel = slotIndexToTime(ev.startSlot);
+                const overallEndLabel = slotIndexToTime(ev.startSlot + ev.durationSlots);
+                const totalDurLabel = formatDurationLabel(ev.durationSlots);
+                const pomoCount = Math.round((ev.durationSlots * 15) / 30);
+
+                const continuationBadge = seg.isContinuation
+                    ? `<span class="px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[9px] font-bold">↪ Suite de ${overallStartLabel}</span>`
+                    : (seg.wrapsMidnight ? `<span class="px-1.5 py-0.5 rounded bg-slate-800 text-white text-[9px] font-bold">Continue après 00:00 ↪</span>` : '');
+
+                return `
+                    <div
+                        data-schedule-id="${ev.id}"
+                        onmousedown="startScheduledItemPointerDrag(event, '${ev.id}')"
+                        style="top: ${topPx}px; height: ${heightPx}px;"
+                        class="scheduled-item pointer-events-auto absolute left-0 right-0 rounded-xl border-l-4 border ${theme.border} ${theme.bg} ${theme.text} px-3 py-1.5 shadow-xs flex flex-col justify-between overflow-hidden cursor-grab active:cursor-grabbing select-none"
+                    >
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0 flex-1">
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    <span class="text-[10px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded ${theme.badge}">
+                                        ${escapeHtml(ev.moduleName)}
+                                    </span>
+                                    <span class="text-[11px] font-bold opacity-85">
+                                        ${overallStartLabel} – ${overallEndLabel} (${totalDurLabel})
+                                    </span>
+                                    <span class="text-[10px] opacity-70 font-medium">• ${pomoCount} Pom.</span>
+                                    ${continuationBadge}
+                                </div>
+                                <div class="font-bold text-xs sm:text-sm truncate mt-0.5">
+                                    ${escapeHtml(ev.title)}
+                                </div>
+                            </div>
+
+                            <!-- Contrôles rapides de durée (-30m / +30m / +Repos / Supprimer) -->
+                            <div
+                                onmousedown="event.stopPropagation()"
+                                onclick="event.stopPropagation()"
+                                class="flex items-center gap-1 bg-white/85 dark:bg-slate-900/90 px-1.5 py-0.5 rounded-lg border border-black/5 shadow-2xs shrink-0"
+                            >
+                                <button
+                                    onclick="changeEventDuration('${ev.id}', -2)"
+                                    class="px-1.5 py-0.5 rounded hover:bg-slate-200/80 dark:hover:bg-slate-800 text-[10px] font-bold text-slate-700 dark:text-slate-200 transition"
+                                    title="Réduire de 30 minutes"
+                                >
+                                    -30m
+                                </button>
+                                <button
+                                    onclick="changeEventDuration('${ev.id}', 2)"
+                                    class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[10px] font-bold text-slate-800 dark:text-slate-100 transition"
+                                    title="Ajouter 30 minutes"
+                                >
+                                    +30m
+                                </button>
+                                ${ev.moduleId !== 'repos' ? `
+                                <button
+                                    onclick="insertBreakAfter('${ev.id}')"
+                                    class="px-1.5 py-0.5 rounded bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-[10px] font-bold transition"
+                                    title="Insérer 30m de repos juste après"
+                                >
+                                    +Repos
+                                </button>
+                                ` : ''}
+                                <button
+                                    onclick="deleteScheduledEvent('${ev.id}')"
+                                    class="p-0.5 rounded hover:bg-rose-100 text-slate-500 hover:text-rose-600 transition"
+                                    title="Supprimer du planning"
+                                >
+                                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            lucide.createIcons();
+        }
+
+        // Logique de collision et décalage en cascade
+        function resolveCollisionsByPushingDown(placedEvent) {
+            if (!placedEvent) return;
+
+            const queue = [placedEvent];
+            const visited = new Set();
+
+            while (queue.length > 0) {
+                const current = queue.shift();
+                const curStart = current.startSlot;
+                const curEnd = current.startSlot + current.durationSlots;
+
+                const overlapping = appState.schedule.filter(other => {
+                    if (other.id === current.id) return false;
+                    const oStart = other.startSlot;
+                    const oEnd = other.startSlot + other.durationSlots;
+                    return (curStart < oEnd && curEnd > oStart);
+                });
+
+                overlapping.sort((a, b) => a.startSlot - b.startSlot);
+
+                let nextAvailableSlot = curEnd % TOTAL_SLOTS;
+                overlapping.forEach(other => {
+                    other.startSlot = nextAvailableSlot;
+                    nextAvailableSlot = (other.startSlot + other.durationSlots) % TOTAL_SLOTS;
+                    const visitKey = `${other.id}_${other.startSlot}`;
+                    if (!visited.has(visitKey)) {
+                        visited.add(visitKey);
+                        queue.push(other);
+                    }
+                });
+            }
+        }
+
+        function changeEventDuration(eventId, deltaSlots) {
+            const ev = appState.schedule.find(e => e.id === eventId);
+            if (!ev) return;
+            const nextSlots = enforcePomodoroMultiple(ev.durationSlots + deltaSlots);
+            ev.durationSlots = Math.min(TOTAL_SLOTS, Math.max(2, nextSlots));
+            resolveCollisionsByPushingDown(ev);
+            saveState(`Durée ajustée : ${formatDurationLabel(ev.durationSlots)}`);
+            renderScheduledEvents();
+        }
+
+        function insertBreakAfter(eventId) {
+            const ev = appState.schedule.find(e => e.id === eventId);
+            if (!ev) return;
+            const breakStart = (ev.startSlot + ev.durationSlots) % TOTAL_SLOTS;
+            const breakEvent = {
+                id: `sched_${Date.now()}_break`,
+                moduleId: 'repos',
+                moduleName: 'REPOS',
+                theme: 'repos',
+                title: 'Pause régénération (30 min)',
+                startSlot: breakStart,
+                durationSlots: 2
+            };
+            appState.schedule.push(breakEvent);
+            resolveCollisionsByPushingDown(breakEvent);
+            saveState('Pause de 30 min ajoutée après la tâche');
+            renderScheduledEvents();
+        }
+
+        function deleteScheduledEvent(eventId) {
+            appState.schedule = appState.schedule.filter(e => e.id !== eventId);
+            saveState('Créneau retiré du planning');
+            renderScheduledEvents();
+        }
+
+        /********************************************************************
+         * 6. DRAG & DROP (TDL, AUTO-SCROLL & DÉPLACEMENT FLUIDE AU POINTEUR)
+         ********************************************************************/
+        let draggedPayload = null;
+        let autoScrollRAF = null;
+        let autoScrollSpeed = 0;
+        let pointerDragState = null;
+
+        function updateAutoScrollFromClientY(clientY) {
+            const scrollArea = document.getElementById('timelineScrollArea');
+            if (!scrollArea) return;
+            const rect = scrollArea.getBoundingClientRect();
+            const edgeZone = 65;
+
+            if (clientY < rect.top + edgeZone && clientY >= rect.top - 40) {
+                const ratio = Math.max(0.2, (rect.top + edgeZone - clientY) / edgeZone);
+                autoScrollSpeed = -Math.round(12 * ratio);
+                startTimelineAutoScroll();
+            } else if (clientY > rect.bottom - edgeZone && clientY <= rect.bottom + 40) {
+                const ratio = Math.max(0.2, (clientY - (rect.bottom - edgeZone)) / edgeZone);
+                autoScrollSpeed = Math.round(12 * ratio);
+                startTimelineAutoScroll();
+            } else {
+                stopTimelineAutoScroll();
+            }
+        }
+
+        function startTimelineAutoScroll() {
+            if (autoScrollRAF) return;
+            const step = () => {
+                const scrollArea = document.getElementById('timelineScrollArea');
+                if (scrollArea && autoScrollSpeed !== 0) {
+                    scrollArea.scrollTop += autoScrollSpeed;
+                    if (pointerDragState && pointerDragState.active) {
+                        updatePointerDragTargetSlot(pointerDragState.lastClientX, pointerDragState.lastClientY);
+                    }
+                    autoScrollRAF = requestAnimationFrame(step);
+                } else {
+                    autoScrollRAF = null;
+                }
+            };
+            autoScrollRAF = requestAnimationFrame(step);
+        }
+
+        function stopTimelineAutoScroll() {
+            autoScrollSpeed = 0;
+            if (autoScrollRAF) {
+                cancelAnimationFrame(autoScrollRAF);
+                autoScrollRAF = null;
+            }
+        }
+
+        function onTaskDragStart(event, modId, taskId, taskIdx) {
+            const mod = appState.modules.find(m => m.id === modId);
+            if (!mod) return;
+            const task = mod.tasks.find(t => t.id === taskId);
+            if (!task) return;
+
+            const taskTitle = task.text.trim() !== '' ? task.text.trim() : `Session ${mod.name}`;
+            draggedPayload = {
+                type: 'NEW_FROM_TDL',
+                itemKind: 'TASK',
+                moduleId: mod.id,
+                moduleName: mod.name,
+                theme: mod.theme,
+                taskId: task.id,
+                title: taskTitle,
+                durationSlots: 4
+            };
+            event.dataTransfer.effectAllowed = 'copyMove';
+            event.dataTransfer.setData('text/plain', taskTitle);
+
+            setTimeout(() => document.body.classList.add('is-dragging'), 10);
+        }
+
+        function onSubtaskDragStart(event, modId, parentTaskId, subtaskId) {
+            event.stopPropagation();
+            const mod = appState.modules.find(m => m.id === modId);
+            if (!mod) return;
+            const task = mod.tasks.find(t => t.id === parentTaskId);
+            if (!task || !Array.isArray(task.subtasks)) return;
+            const sub = task.subtasks.find(s => s.id === subtaskId);
+            if (!sub) return;
+
+            const parentPrefix = task.text.trim() ? `${task.text.trim()} › ` : '';
+            const subTitle = sub.text.trim() ? `${parentPrefix}${sub.text.trim()}` : `Sous-tâche ${mod.name}`;
+
+            draggedPayload = {
+                type: 'NEW_FROM_TDL',
+                itemKind: 'SUBTASK',
+                moduleId: mod.id,
+                moduleName: mod.name,
+                theme: mod.theme,
+                parentTaskId: task.id,
+                subtaskId: sub.id,
+                title: subTitle,
+                durationSlots: 2
+            };
+            event.dataTransfer.effectAllowed = 'copyMove';
+            event.dataTransfer.setData('text/plain', subTitle);
+
+            setTimeout(() => document.body.classList.add('is-dragging'), 10);
+        }
+
+        function onTaskRowDragOver(event, targetModId, targetTaskId) {
+            if (!draggedPayload || draggedPayload.type !== 'NEW_FROM_TDL' || draggedPayload.itemKind !== 'TASK') return;
+            if (draggedPayload.moduleId !== targetModId) return;
+            if (draggedPayload.taskId === targetTaskId) return;
+
+            event.preventDefault();
+            event.stopPropagation();
+
+            const rowEl = event.currentTarget;
+            const rect = rowEl.getBoundingClientRect();
+            const isBottomHalf = (event.clientY - rect.top) > rect.height / 2;
+
+            rowEl.classList.remove('task-reorder-over-top', 'task-reorder-over-bottom');
+            rowEl.classList.add(isBottomHalf ? 'task-reorder-over-bottom' : 'task-reorder-over-top');
+        }
+
+        function onTaskRowDragLeave(event) {
+            const rowEl = event.currentTarget;
+            rowEl.classList.remove('task-reorder-over-top', 'task-reorder-over-bottom');
+        }
+
+        function onTaskRowDrop(event, targetModId, targetTaskId) {
+            if (!draggedPayload || draggedPayload.type !== 'NEW_FROM_TDL' || draggedPayload.itemKind !== 'TASK') return;
+            if (draggedPayload.moduleId !== targetModId) return;
+
+            event.preventDefault();
+            event.stopPropagation();
+
+            const rowEl = event.currentTarget;
+            const rect = rowEl.getBoundingClientRect();
+            const isBottomHalf = (event.clientY - rect.top) > rect.height / 2;
+
+            const mod = appState.modules.find(m => m.id === targetModId);
+            const sourceTaskId = draggedPayload.taskId;
+
+            onDragEndCleanup();
+            draggedPayload = null;
+
+            if (!mod || !sourceTaskId || sourceTaskId === targetTaskId) return;
+
+            const fromIdx = mod.tasks.findIndex(t => t.id === sourceTaskId);
+            const targetIdx = mod.tasks.findIndex(t => t.id === targetTaskId);
+            if (fromIdx < 0 || targetIdx < 0 || fromIdx === targetIdx) return;
+
+            const [movedTask] = mod.tasks.splice(fromIdx, 1);
+            const newTargetIdx = mod.tasks.findIndex(t => t.id === targetTaskId);
+            const insertIdx = isBottomHalf ? newTargetIdx + 1 : newTargetIdx;
+
+            mod.tasks.splice(Math.max(0, Math.min(mod.tasks.length, insertIdx)), 0, movedTask);
+
+            saveState(`Tâche déplacée en position ${mod.tasks.findIndex(t => t.id === sourceTaskId) + 1}`);
+            renderModules();
+            renderWeeklyGoals();
+        }
+
+        function onSubtaskRowDragOver(event, targetModId, targetParentTaskId, targetSubtaskId) {
+            if (!draggedPayload || draggedPayload.type !== 'NEW_FROM_TDL' || draggedPayload.itemKind !== 'SUBTASK') return;
+            if (draggedPayload.moduleId !== targetModId) return;
+            if (draggedPayload.subtaskId === targetSubtaskId) return;
+
+            event.preventDefault();
+            event.stopPropagation();
+
+            const rowEl = event.currentTarget;
+            const rect = rowEl.getBoundingClientRect();
+            const isBottomHalf = (event.clientY - rect.top) > rect.height / 2;
+
+            rowEl.classList.remove('task-reorder-over-top', 'task-reorder-over-bottom');
+            rowEl.classList.add(isBottomHalf ? 'task-reorder-over-bottom' : 'task-reorder-over-top');
+        }
+
+        function onSubtaskRowDrop(event, targetModId, targetParentTaskId, targetSubtaskId) {
+            if (!draggedPayload || draggedPayload.type !== 'NEW_FROM_TDL' || draggedPayload.itemKind !== 'SUBTASK') return;
+            if (draggedPayload.moduleId !== targetModId) return;
+
+            event.preventDefault();
+            event.stopPropagation();
+
+            const rowEl = event.currentTarget;
+            const rect = rowEl.getBoundingClientRect();
+            const isBottomHalf = (event.clientY - rect.top) > rect.height / 2;
+
+            const mod = appState.modules.find(m => m.id === targetModId);
+            const sourceParentId = draggedPayload.parentTaskId;
+            const sourceSubId = draggedPayload.subtaskId;
+
+            onDragEndCleanup();
+            draggedPayload = null;
+
+            if (!mod || !sourceSubId || sourceSubId === targetSubtaskId) return;
+
+            const sourceTask = mod.tasks.find(t => t.id === sourceParentId);
+            const targetTask = mod.tasks.find(t => t.id === targetParentTaskId);
+            if (!sourceTask || !targetTask || !Array.isArray(sourceTask.subtasks)) return;
+            if (!Array.isArray(targetTask.subtasks)) targetTask.subtasks = [];
+
+            const fromIdx = sourceTask.subtasks.findIndex(s => s.id === sourceSubId);
+            if (fromIdx < 0) return;
+
+            const [movedSub] = sourceTask.subtasks.splice(fromIdx, 1);
+            const newTargetIdx = targetTask.subtasks.findIndex(s => s.id === targetSubtaskId);
+            const insertIdx = newTargetIdx < 0
+                ? targetTask.subtasks.length
+                : (isBottomHalf ? newTargetIdx + 1 : newTargetIdx);
+
+            targetTask.subtasks.splice(Math.max(0, Math.min(targetTask.subtasks.length, insertIdx)), 0, movedSub);
+
+            saveState('Sous-tâche réorganisée');
+            renderModules();
+            renderWeeklyGoals();
+        }
+
+        function onSlotDragOver(event, slotIndex) {
+            if (!draggedPayload) return;
+            event.preventDefault();
+            updateAutoScrollFromClientY(event.clientY);
+
+            document.querySelectorAll('.slot-row.drag-over-slot').forEach(el => el.classList.remove('drag-over-slot'));
+            const dur = enforcePomodoroMultiple(draggedPayload.durationSlots || 4);
+            for (let s = 0; s < dur; s++) {
+                const targetIdx = (slotIndex + s) % TOTAL_SLOTS;
+                const row = document.querySelector(`.slot-row[data-slot="${targetIdx}"]`);
+                if (row) row.classList.add('drag-over-slot');
+            }
+        }
+
+        function onSlotDragLeave(event) {
+            const row = event.currentTarget;
+            if (row) row.classList.remove('drag-over-slot');
+        }
+
+        function onSlotDrop(event, slotIndex) {
+            event.preventDefault();
+            stopTimelineAutoScroll();
+            const payload = draggedPayload;
+            onDragEndCleanup();
+            draggedPayload = null;
+
+            if (!payload) return;
+
+            const safeSlot = Math.max(0, Math.min(TOTAL_SLOTS - 1, slotIndex));
+            if (payload.type === 'NEW_FROM_TDL') {
+                const newEvent = {
+                    id: `sched_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+                    moduleId: payload.moduleId,
+                    moduleName: payload.moduleName,
+                    theme: payload.theme,
+                    title: payload.title,
+                    startSlot: safeSlot,
+                    durationSlots: enforcePomodoroMultiple(payload.durationSlots || 4)
+                };
+                appState.schedule.push(newEvent);
+                resolveCollisionsByPushingDown(newEvent);
+                saveState(`Planifié à ${slotIndexToTime(safeSlot)}`);
+                renderScheduledEvents();
+            }
+        }
+
+        function onDragEndCleanup() {
+            stopTimelineAutoScroll();
+            document.body.classList.remove('is-dragging');
+            document.querySelectorAll('.slot-row.drag-over-slot').forEach(el => el.classList.remove('drag-over-slot'));
+            document.querySelectorAll('.task-reorder-over-top, .task-reorder-over-bottom').forEach(el => {
+                el.classList.remove('task-reorder-over-top', 'task-reorder-over-bottom');
+            });
+        }
+
+        function startScheduledItemPointerDrag(event, scheduleId) {
+            if (event.button !== 0) return;
+            const evObj = appState.schedule.find(e => e.id === scheduleId);
+            if (!evObj) return;
+
+            event.preventDefault();
+            pointerDragState = {
+                scheduleId: scheduleId,
+                initialStartSlot: evObj.startSlot,
+                targetSlot: evObj.startSlot,
+                durationSlots: evObj.durationSlots,
+                title: evObj.title,
+                startX: event.clientX,
+                startY: event.clientY,
+                lastClientX: event.clientX,
+                lastClientY: event.clientY,
+                active: false,
+                floatingBadge: null
+            };
+
+            window.addEventListener('mousemove', onWindowPointerDragMove);
+            window.addEventListener('mouseup', onWindowPointerDragUp);
+        }
+
+        function updatePointerDragTargetSlot(clientX, clientY) {
+            if (!pointerDragState) return;
+            const grid = document.getElementById('timelineGrid');
+            if (!grid) return;
+
+            const rect = grid.getBoundingClientRect();
+            const relY = clientY - rect.top;
+            const rawSlot = Math.floor(relY / SLOT_HEIGHT);
+            const clampedSlot = Math.max(0, Math.min(TOTAL_SLOTS - 1, rawSlot));
+            pointerDragState.targetSlot = clampedSlot;
+
+            document.querySelectorAll('.slot-row.drag-over-slot').forEach(el => el.classList.remove('drag-over-slot'));
+            for (let s = 0; s < pointerDragState.durationSlots; s++) {
+                const idx = (clampedSlot + s) % TOTAL_SLOTS;
+                const row = document.querySelector(`.slot-row[data-slot="${idx}"]`);
+                if (row) row.classList.add('drag-over-slot');
+            }
+
+            if (pointerDragState.floatingBadge) {
+                const startStr = slotIndexToTime(clampedSlot);
+                const endStr = slotIndexToTime(clampedSlot + pointerDragState.durationSlots);
+                pointerDragState.floatingBadge.textContent = `${startStr} – ${endStr} • ${pointerDragState.title}`;
+                pointerDragState.floatingBadge.style.left = `${clientX + 14}px`;
+                pointerDragState.floatingBadge.style.top = `${clientY + 14}px`;
+            }
+        }
+
+        function onWindowPointerDragMove(event) {
+            if (!pointerDragState) return;
+            pointerDragState.lastClientX = event.clientX;
+            pointerDragState.lastClientY = event.clientY;
+
+            const dist = Math.hypot(event.clientX - pointerDragState.startX, event.clientY - pointerDragState.startY);
+            if (!pointerDragState.active && dist > 4) {
+                pointerDragState.active = true;
+                document.body.classList.add('is-dragging');
+
+                const badge = document.createElement('div');
+                badge.className = 'fixed z-50 pointer-events-none bg-indigo-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl shadow-xl border border-indigo-400';
+                document.body.appendChild(badge);
+                pointerDragState.floatingBadge = badge;
+            }
+
+            if (pointerDragState.active) {
+                updateAutoScrollFromClientY(event.clientY);
+                updatePointerDragTargetSlot(event.clientX, event.clientY);
+            }
+        }
+
+        function onWindowPointerDragUp() {
+            window.removeEventListener('mousemove', onWindowPointerDragMove);
+            window.removeEventListener('mouseup', onWindowPointerDragUp);
+            stopTimelineAutoScroll();
+
+            if (!pointerDragState) return;
+            const state = pointerDragState;
+            pointerDragState = null;
+
+            if (state.floatingBadge) {
+                state.floatingBadge.remove();
+            }
+            onDragEndCleanup();
+
+            if (state.active) {
+                const evObj = appState.schedule.find(e => e.id === state.scheduleId);
+                if (evObj) {
+                    evObj.startSlot = state.targetSlot;
+                    resolveCollisionsByPushingDown(evObj);
+                    saveState(`Déplacé à ${slotIndexToTime(evObj.startSlot)}`);
+                    renderScheduledEvents();
+                }
+            }
+        }
+
+        /********************************************************************
+         * 7. MODALE DE PLANIFICATION MANUELLE
+         ********************************************************************/
+        function populateScheduleModalSelects() {
+            const modSelect = document.getElementById('modalModuleSelect');
+            const timeSelect = document.getElementById('modalStartTime');
+            if (!modSelect || !timeSelect) return;
+
+            modSelect.innerHTML = appState.modules.map(m =>
+                `<option value="${m.id}">${escapeHtml(m.name)}</option>`
+            ).join('') + `<option value="repos">Pause / Repos (30m)</option>`;
+
+            let timeOptions = '';
+            for (let i = 0; i < TOTAL_SLOTS; i++) {
+                timeOptions += `<option value="${i}">${slotIndexToTime(i)}</option>`;
+            }
+            timeSelect.innerHTML = timeOptions;
+        }
+
+        function openQuickScheduleModal(modId, taskId) {
+            populateScheduleModalSelects();
+            const mod = appState.modules.find(m => m.id === modId);
+            const task = mod ? mod.tasks.find(t => t.id === taskId) : null;
+
+            document.getElementById('modalModuleSelect').value = modId;
+            document.getElementById('modalTaskTitle').value = task && task.text.trim() ? task.text.trim() : `Session ${mod ? mod.name : ''}`;
+            document.getElementById('modalStartTime').value = 36; // 09:00 par défaut
+            document.getElementById('modalDuration').value = 4; // 1h00 par défaut
+            document.getElementById('modalAutoBreak').checked = false;
+
+            const modal = document.getElementById('scheduleModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function openQuickScheduleSubtaskModal(modId, taskId, subtaskId) {
+            populateScheduleModalSelects();
+            const mod = appState.modules.find(m => m.id === modId);
+            const task = mod ? mod.tasks.find(t => t.id === taskId) : null;
+            const sub = task && Array.isArray(task.subtasks) ? task.subtasks.find(s => s.id === subtaskId) : null;
+
+            const parentPrefix = task && task.text.trim() ? `${task.text.trim()} › ` : '';
+            const fullTitle = sub && sub.text.trim() ? `${parentPrefix}${sub.text.trim()}` : `Sous-tâche ${mod ? mod.name : ''}`;
+
+            document.getElementById('modalModuleSelect').value = modId;
+            document.getElementById('modalTaskTitle').value = fullTitle;
+            document.getElementById('modalStartTime').value = 36;
+            document.getElementById('modalDuration').value = 2; // 30m par défaut pour une sous-tâche
+            document.getElementById('modalAutoBreak').checked = false;
+
+            const modal = document.getElementById('scheduleModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function onEmptySlotClick(slotIndex) {
+            populateScheduleModalSelects();
+            document.getElementById('modalStartTime').value = Math.min(TOTAL_SLOTS - 1, slotIndex);
+            document.getElementById('modalTaskTitle').value = '';
+            document.getElementById('modalDuration').value = 2; // 30m
+            document.getElementById('modalAutoBreak').checked = false;
+
+            const modal = document.getElementById('scheduleModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            setTimeout(() => document.getElementById('modalTaskTitle').focus(), 50);
+        }
+
+        function closeScheduleModal() {
+            const modal = document.getElementById('scheduleModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function confirmScheduleModal() {
+            const modId = document.getElementById('modalModuleSelect').value;
+            const rawTitle = document.getElementById('modalTaskTitle').value.trim();
+            const startSlot = parseInt(document.getElementById('modalStartTime').value, 10);
+            const durationSlots = enforcePomodoroMultiple(parseInt(document.getElementById('modalDuration').value, 10));
+            const autoBreak = document.getElementById('modalAutoBreak').checked;
+
+            let moduleName = 'REPOS';
+            let theme = 'repos';
+            if (modId !== 'repos') {
+                const mod = appState.modules.find(m => m.id === modId);
+                if (mod) {
+                    moduleName = mod.name;
+                    theme = mod.theme;
+                }
+            }
+
+            const safeStart = Math.max(0, Math.min(TOTAL_SLOTS - 1, startSlot));
+            const finalTitle = rawTitle || (modId === 'repos' ? 'Pause régénération' : `Session ${moduleName}`);
+
+            const createdEvent = {
+                id: `sched_${Date.now()}`,
+                moduleId: modId,
+                moduleName: moduleName,
+                theme: theme,
+                title: finalTitle,
+                startSlot: safeStart,
+                durationSlots: durationSlots
+            };
+            appState.schedule.push(createdEvent);
+            resolveCollisionsByPushingDown(createdEvent);
+
+            if (autoBreak) {
+                const breakStartSlot = (createdEvent.startSlot + createdEvent.durationSlots) % TOTAL_SLOTS;
+                const breakEvent = {
+                    id: `sched_${Date.now()}_break`,
+                    moduleId: 'repos',
+                    moduleName: 'REPOS',
+                    theme: 'repos',
+                    title: 'Pause régénération (30 min)',
+                    startSlot: breakStartSlot,
+                    durationSlots: 2
+                };
+                appState.schedule.push(breakEvent);
+                resolveCollisionsByPushingDown(breakEvent);
+            }
+
+            saveState('Ajouté au planning !');
+            closeScheduleModal();
+            renderScheduledEvents();
+            scrollToTime(safeStart);
+        }
+
+        /********************************************************************
+         * 8. MODALE DE CONFIRMATION
+         ********************************************************************/
+        function openConfirmModal(actionType) {
+            const modal = document.getElementById('confirmModal');
+            const titleEl = document.getElementById('confirmModalTitle');
+            const textEl = document.getElementById('confirmModalText');
+            const btnEl = document.getElementById('confirmModalActionBtn');
+
+            if (actionType === 'clearSchedule') {
+                titleEl.textContent = 'Vider le planning journalier ?';
+                textEl.textContent = 'Toutes les tâches placées sur la grille horaire seront retirées. Votre To-Do List restera intacte.';
+                btnEl.onclick = () => {
+                    appState.schedule = [];
+                    saveState('Planning vidé');
+                    renderScheduledEvents();
+                    closeConfirmModal();
+                };
+            } else if (actionType === 'resetAll') {
+                titleEl.textContent = 'Réinitialiser toutes les données ?';
+                textEl.textContent = 'La To-Do List, les modules et le planning reviendront aux exemples de démonstration par défaut.';
+                btnEl.onclick = () => {
+                    appState = getDefaultState();
+                    saveState('Données réinitialisées');
+                    applyDarkModeUI();
+                    applySidebarState();
+                    applyPomodoroDrawerState();
+                    renderWeeklyGoals();
+                    renderModules();
+                    renderScheduledEvents();
+                    closeConfirmModal();
+                };
+            }
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeConfirmModal() {
+            const modal = document.getElementById('confirmModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        /********************************************************************
+         * 9. SECTION MINUTEUR POMODORO SÉQUENTIEL & MODE NUIT
+         ********************************************************************/
+        const DEFAULT_PAGE_TITLE = 'ChronoStudy — Planificateur Pomodoro & To-Do List';
+        let pomoSequence = [];
+        let activePomoIndex = 0;
+        let pomoInterval = null;
+        let pomoStoppedAtInstant = false;
+        let pomoLoop = false;
+
+        // Gestion Web Audio API avancée (Plusieurs sonneries, volume & durée ajustable)
+        let activeAudioContext = null;
+        let activeRingtoneStopTimer = null;
+
+        function getSoundSettings() {
+            if (!appState.soundSettings) {
+                appState.soundSettings = { type: 'chime', durationSec: 5, volume: 75 };
+            }
+            return appState.soundSettings;
+        }
+
+        function initSoundSettingsUI() {
+            const s = getSoundSettings();
+            const selectEl = document.getElementById('ringtoneTypeSelect');
+            const sliderEl = document.getElementById('ringtoneVolumeSlider');
+            const volLabel = document.getElementById('ringtoneVolumeLabel');
+            if (selectEl) selectEl.value = s.type || 'chime';
+            if (sliderEl) sliderEl.value = s.volume ?? 75;
+            if (volLabel) volLabel.textContent = `${s.volume ?? 75}%`;
+            highlightRingtoneDurationButtons(s.durationSec || 5);
+        }
+
+        function highlightRingtoneDurationButtons(selectedSec) {
+            [2, 5, 10, 15].forEach(sec => {
+                const btn = document.getElementById(`ringDurBtn_${sec}`);
+                if (!btn) return;
+                if (sec === selectedSec) {
+                    btn.className = 'px-2 py-0.5 rounded border border-amber-600 bg-amber-600 text-white font-semibold transition';
+                } else {
+                    btn.className = 'px-2 py-0.5 rounded border border-neutral-700 bg-neutral-900 text-neutral-300 hover:bg-neutral-800 transition';
+                }
+            });
+        }
+
+        function setRingtoneDuration(sec) {
+            const s = getSoundSettings();
+            s.durationSec = sec;
+            highlightRingtoneDurationButtons(sec);
+            saveState(`Durée de sonnerie : ${sec} s`);
+        }
+
+        function updateSoundSettings() {
+            const s = getSoundSettings();
+            const selectEl = document.getElementById('ringtoneTypeSelect');
+            const sliderEl = document.getElementById('ringtoneVolumeSlider');
+            const volLabel = document.getElementById('ringtoneVolumeLabel');
+
+            if (selectEl) s.type = selectEl.value;
+            if (sliderEl) s.volume = parseInt(sliderEl.value, 10);
+            if (volLabel) volLabel.textContent = `${s.volume}%`;
+            saveState();
+        }
+
+        function stopActiveRingtoneAudio() {
+            if (activeRingtoneStopTimer) {
+                clearTimeout(activeRingtoneStopTimer);
+                activeRingtoneStopTimer = null;
+            }
+            if (activeAudioContext) {
+                try {
+                    activeAudioContext.close();
+                } catch (e) {}
+                activeAudioContext = null;
+            }
+            const stopBtn = document.getElementById('stopRingtoneAudioBtn');
+            if (stopBtn) stopBtn.classList.add('hidden');
+        }
+
+        function playBellSound(customDurationSec = null) {
+            stopActiveRingtoneAudio();
+            const s = getSoundSettings();
+            const volumeGain = Math.max(0, Math.min(1, (s.volume ?? 75) / 100));
+            if (volumeGain <= 0.001) return;
+
+            const totalDuration = customDurationSec || s.durationSec || 5;
+            const ringType = s.type || 'chime';
+
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                activeAudioContext = ctx;
+                const now = ctx.currentTime;
+
+                const stopBtn = document.getElementById('stopRingtoneAudioBtn');
+                if (stopBtn) stopBtn.classList.remove('hidden');
+
+                if (ringType === 'chime') {
+                    const notes = [523.25, 659.25, 783.99, 1046.5];
+                    const cycleLength = 1.6;
+                    for (let t = 0; t < totalDuration; t += cycleLength) {
+                        notes.forEach((freq, idx) => {
+                            const startAt = now + t + idx * 0.18;
+                            if (startAt - now >= totalDuration) return;
+                            const osc = ctx.createOscillator();
+                            const gain = ctx.createGain();
+                            osc.type = 'triangle';
+                            osc.frequency.setValueAtTime(freq, startAt);
+                            gain.gain.setValueAtTime(0.28 * volumeGain, startAt);
+                            gain.gain.exponentialRampToValueAtTime(0.0008, startAt + 0.85);
+                            osc.connect(gain);
+                            gain.connect(ctx.destination);
+                            osc.start(startAt);
+                            osc.stop(startAt + 0.9);
+                        });
+                    }
+                } else if (ringType === 'zen') {
+                    const cycleLength = 2.4;
+                    for (let t = 0; t < totalDuration; t += cycleLength) {
+                        [432, 864].forEach((freq, i) => {
+                            const startAt = now + t;
+                            const osc = ctx.createOscillator();
+                            const gain = ctx.createGain();
+                            osc.type = 'sine';
+                            osc.frequency.setValueAtTime(freq, startAt);
+                            const amp = (i === 0 ? 0.35 : 0.12) * volumeGain;
+                            gain.gain.setValueAtTime(amp, startAt);
+                            gain.gain.exponentialRampToValueAtTime(0.0008, startAt + Math.min(2.2, totalDuration - t));
+                            osc.connect(gain);
+                            gain.connect(ctx.destination);
+                            osc.start(startAt);
+                            osc.stop(startAt + Math.min(2.25, totalDuration - t));
+                        });
+                    }
+                } else if (ringType === 'marimba') {
+                    const melody = [392.00, 493.88, 587.33, 783.99, 587.33];
+                    const step = 0.22;
+                    const cycleLength = 1.4;
+                    for (let t = 0; t < totalDuration; t += cycleLength) {
+                        melody.forEach((freq, idx) => {
+                            const startAt = now + t + idx * step;
+                            if (startAt - now >= totalDuration) return;
+                            const osc = ctx.createOscillator();
+                            const gain = ctx.createGain();
+                            osc.type = 'sine';
+                            osc.frequency.setValueAtTime(freq, startAt);
+                            gain.gain.setValueAtTime(0.35 * volumeGain, startAt);
+                            gain.gain.exponentialRampToValueAtTime(0.001, startAt + 0.2);
+                            osc.connect(gain);
+                            gain.connect(ctx.destination);
+                            osc.start(startAt);
+                            osc.stop(startAt + 0.22);
+                        });
+                    }
+                } else if (ringType === 'digital') {
+                    const cycleLength = 1.0;
+                    for (let t = 0; t < totalDuration; t += cycleLength) {
+                        [0, 0.14].forEach(offset => {
+                            const startAt = now + t + offset;
+                            if (startAt - now >= totalDuration) return;
+                            const osc = ctx.createOscillator();
+                            const gain = ctx.createGain();
+                            osc.type = 'square';
+                            osc.frequency.setValueAtTime(1760, startAt);
+                            gain.gain.setValueAtTime(0.12 * volumeGain, startAt);
+                            gain.gain.exponentialRampToValueAtTime(0.001, startAt + 0.09);
+                            osc.connect(gain);
+                            gain.connect(ctx.destination);
+                            osc.start(startAt);
+                            osc.stop(startAt + 0.1);
+                        });
+                    }
+                } else if (ringType === 'radar') {
+                    const cycleLength = 0.9;
+                    for (let t = 0; t < totalDuration; t += cycleLength) {
+                        const startAt = now + t;
+                        const osc = ctx.createOscillator();
+                        const gain = ctx.createGain();
+                        osc.type = 'sawtooth';
+                        osc.frequency.setValueAtTime(587.33, startAt);
+                        osc.frequency.linearRampToValueAtTime(880, startAt + 0.45);
+                        gain.gain.setValueAtTime(0.16 * volumeGain, startAt);
+                        gain.gain.exponentialRampToValueAtTime(0.001, startAt + 0.55);
+                        osc.connect(gain);
+                        gain.connect(ctx.destination);
+                        osc.start(startAt);
+                        osc.stop(startAt + 0.6);
+                    }
+                }
+
+                activeRingtoneStopTimer = setTimeout(() => {
+                    stopActiveRingtoneAudio();
+                }, totalDuration * 1000 + 150);
+            } catch (e) {
+                console.warn('Audio non disponible:', e);
+            }
+        }
+
+        function testRingtoneSound() {
+            playBellSound();
+        }
+
+        function togglePomodoroDrawer() {
+            appState.pomodoroDrawerOpen = !appState.pomodoroDrawerOpen;
+            saveState();
+            applyPomodoroDrawerState();
+        }
+
+        function applyPomodoroDrawerState() {
+            const section = document.getElementById('pomodoroSection');
+            const chevron = document.getElementById('pomoDrawerChevron');
+            if (appState.pomodoroDrawerOpen) {
+                section.classList.remove('hidden');
+                chevron.setAttribute('data-lucide', 'chevron-up');
+            } else {
+                section.classList.add('hidden');
+                chevron.setAttribute('data-lucide', 'chevron-down');
+            }
+            lucide.createIcons();
+        }
+
+        function parseSequenceString(str) {
+            const parts = String(str)
+                .split(/[+,;\s]+/)
+                .map(s => parseFloat(s.trim()))
+                .filter(n => !isNaN(n) && n > 0);
+            return parts;
+        }
+
+        function formatSecondsToMMSS(totalSec) {
+            const safeSec = Math.max(0, Math.round(totalSec));
+            const m = Math.floor(safeSec / 60);
+            const s = safeSec % 60;
+            return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        }
+
+        function formatHumanDurationFromSeconds(totalSeconds) {
+            const safeSec = Math.max(0, Math.round(totalSeconds));
+            const h = Math.floor(safeSec / 3600);
+            const m = Math.floor((safeSec % 3600) / 60);
+            const s = safeSec % 60;
+
+            if (h > 0) {
+                return `${h} heure${h > 1 ? 's' : ''}${m > 0 ? ' ' + String(m).padStart(2, '0') : ''}`;
+            }
+            if (m > 0 && s > 0) {
+                return `${m} minute${m > 1 ? 's' : ''} ${String(s).padStart(2, '0')}`;
+            }
+            if (m > 0) {
+                return `${m} minute${m > 1 ? 's' : ''}`;
+            }
+            return `${s} seconde${s > 1 ? 's' : ''}`;
+        }
+
+        // Met à jour le titre de l'onglet du navigateur (ex: "24:30/25:00") et l'icône de cadran dynamique
+        function updateBrowserTabTitleAndFavicon() {
+            const faviconEl = document.getElementById('dynamicFavicon');
+            const activeItem = pomoSequence[activePomoIndex];
+
+            const isRunning = Boolean(pomoInterval);
+            const hasStartedOrPausedMidway = activeItem && (isRunning || pomoStoppedAtInstant || activeItem.remainingSec < activeItem.durationSec || activePomoIndex > 0);
+
+            if (!activeItem || !hasStartedOrPausedMidway) {
+                document.title = DEFAULT_PAGE_TITLE;
+                if (faviconEl) faviconEl.href = '';
+                return;
+            }
+
+            const currentStr = formatSecondsToMMSS(activeItem.remainingSec);
+            const totalStr = formatSecondsToMMSS(activeItem.durationSec);
+            document.title = `${currentStr}/${totalStr}`;
+
+            try {
+                const canvas = document.createElement('canvas');
+                canvas.width = 32;
+                canvas.height = 32;
+                const ctx = canvas.getContext('2d');
+
+                const ratio = activeItem.durationSec > 0 ? activeItem.remainingSec / activeItem.durationSec : 0;
+
+                ctx.beginPath();
+                ctx.arc(16, 16, 14, 0, Math.PI * 2);
+                ctx.fillStyle = isRunning ? '#16a34a' : '#d97706';
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.moveTo(16, 16);
+                ctx.arc(16, 16, 10, -Math.PI / 2, -Math.PI / 2 + (1 - ratio) * Math.PI * 2, false);
+                ctx.closePath();
+                ctx.fillStyle = '#ffffff';
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.arc(16, 16, 14, 0, Math.PI * 2);
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+                if (faviconEl) {
+                    faviconEl.href = canvas.toDataURL('image/png');
+                }
+            } catch (e) {}
+        }
+
+        function updateSequencePreviewTotal() {
+            const input = document.getElementById('sequenceInput');
+            const parts = parseSequenceString(input.value);
+            const totalSeconds = parts.reduce((a, b) => a + Math.round(b * 60), 0);
+            document.getElementById('sequenceTotalPreview').textContent = formatHumanDurationFromSeconds(totalSeconds);
+        }
+
+        function buildSequenceFromMinutesArray(minsArray) {
+            pomoSequence = minsArray.map((mins, idx) => {
+                const secs = Math.max(1, Math.round(mins * 60));
+                return {
+                    id: `pomo_card_${Date.now()}_${idx}_${Math.random().toString(36).substring(2, 5)}`,
+                    durationMinutes: mins,
+                    durationSec: secs,
+                    remainingSec: secs
+                };
+            });
+            activePomoIndex = 0;
+            pomoStoppedAtInstant = false;
+            renderPomodoroCards();
+            updatePlayPauseButtonUI();
+        }
+
+        function applyCustomSequence(autoStart = false) {
+            const raw = document.getElementById('sequenceInput').value;
+            let minsArray = parseSequenceString(raw);
+            if (minsArray.length === 0) {
+                minsArray = [25, 5];
+            }
+
+            if (pomoSequence.length === 0) {
+                buildSequenceFromMinutesArray(minsArray);
+                if (autoStart) {
+                    startSequenceInternal();
+                }
+                return;
+            }
+
+            const newCards = minsArray.map((mins, idx) => {
+                const secs = Math.max(1, Math.round(mins * 60));
+                return {
+                    id: `pomo_card_${Date.now()}_${idx}_${Math.random().toString(36).substring(2, 5)}`,
+                    durationMinutes: mins,
+                    durationSec: secs,
+                    remainingSec: secs
+                };
+            });
+
+            const allFinished = pomoSequence.every((t, i) => i < activePomoIndex || t.remainingSec === 0);
+            pomoSequence.push(...newCards);
+
+            if (allFinished) {
+                activePomoIndex = pomoSequence.length - newCards.length;
+            }
+
+            syncSequenceInputFromCurrentTimers();
+            renderPomodoroCards();
+
+            if (autoStart && !pomoInterval) {
+                startSequenceInternal();
+            } else {
+                updatePlayPauseButtonUI();
+            }
+            showToast(`+${newCards.length} minuteur${newCards.length > 1 ? 's' : ''} ajouté${newCards.length > 1 ? 's' : ''} à la séquence`);
+        }
+
+        function syncSequenceInputFromCurrentTimers() {
+            const input = document.getElementById('sequenceInput');
+            if (!input) return;
+            input.value = pomoSequence.map(t => t.durationMinutes).join('+');
+            updateSequencePreviewTotal();
+        }
+
+        function setQuickPreset(presetStr) {
+            const minsArray = parseSequenceString(presetStr);
+            if (minsArray.length === 0) return;
+
+            const newCards = minsArray.map((mins, idx) => {
+                const secs = Math.max(1, Math.round(mins * 60));
+                return {
+                    id: `pomo_card_${Date.now()}_${idx}_${Math.random().toString(36).substring(2, 5)}`,
+                    durationMinutes: mins,
+                    durationSec: secs,
+                    remainingSec: secs
+                };
+            });
+
+            const wasEmpty = pomoSequence.length === 0;
+            const allFinished = !wasEmpty && pomoSequence.every((t, i) => i < activePomoIndex || t.remainingSec === 0);
+
+            pomoSequence.push(...newCards);
+
+            if (wasEmpty) {
+                activePomoIndex = 0;
+            } else if (allFinished) {
+                activePomoIndex = pomoSequence.length - newCards.length;
+            }
+
+            syncSequenceInputFromCurrentTimers();
+            renderPomodoroCards();
+
+            if (!pomoInterval && !pomoStoppedAtInstant) {
+                startSequenceInternal();
+            } else {
+                updatePlayPauseButtonUI();
+            }
+        }
+
+        function startOrPauseSequence() {
+            if (pomoSequence.length === 0) {
+                applyCustomSequence(true);
+                return;
+            }
+            if (pomoInterval) {
+                pomoStoppedAtInstant = true;
+                pauseSequenceInternal();
+                renderPomodoroCards();
+            } else {
+                startSequenceInternal();
+            }
+        }
+
+        function startSequenceInternal() {
+            if (pomoInterval) return;
+            if (pomoSequence.length === 0) {
+                applyCustomSequence(false);
+            }
+            if (activePomoIndex >= pomoSequence.length) {
+                activePomoIndex = 0;
+                pomoSequence.forEach(t => t.remainingSec = t.durationSec);
+            }
+            if (pomoSequence[activePomoIndex] && pomoSequence[activePomoIndex].remainingSec <= 0) {
+                pomoSequence[activePomoIndex].remainingSec = pomoSequence[activePomoIndex].durationSec;
+            }
+
+            pomoStoppedAtInstant = false;
+
+            pomoInterval = setInterval(() => {
+                const current = pomoSequence[activePomoIndex];
+                if (!current) {
+                    pauseSequenceInternal();
+                    return;
+                }
+                if (current.remainingSec > 0) {
+                    current.remainingSec--;
+                    renderPomodoroCards();
+                } else {
+                    playBellSound();
+                    if (activePomoIndex + 1 < pomoSequence.length) {
+                        activePomoIndex++;
+                        showToast(`Minuteur suivant (${formatCardDurationTitle(pomoSequence[activePomoIndex].durationMinutes)})`);
+                        renderPomodoroCards();
+                    } else if (pomoLoop) {
+                        pomoSequence.forEach(t => t.remainingSec = t.durationSec);
+                        activePomoIndex = 0;
+                        showToast('Séquence terminée : relance en boucle !');
+                        renderPomodoroCards();
+                    } else {
+                        pauseSequenceInternal();
+                        showToast('Minuteur Pomodoro terminé !');
+                        renderPomodoroCards();
+                    }
+                }
+            }, 1000);
+
+            updatePlayPauseButtonUI();
+            renderPomodoroCards();
+        }
+
+        function pauseSequenceInternal() {
+            if (pomoInterval) {
+                clearInterval(pomoInterval);
+                pomoInterval = null;
+            }
+            updatePlayPauseButtonUI();
+        }
+
+        function resetSequenceToInitial() {
+            pauseSequenceInternal();
+            pomoStoppedAtInstant = false;
+            activePomoIndex = 0;
+            pomoSequence.forEach(t => {
+                t.remainingSec = t.durationSec;
+            });
+            renderPomodoroCards();
+            showToast('Séquence remise à zéro');
+        }
+
+        function skipToNextTimer() {
+            if (pomoSequence.length === 0) return;
+            pomoSequence[activePomoIndex].remainingSec = 0;
+            if (activePomoIndex + 1 < pomoSequence.length) {
+                activePomoIndex++;
+            } else {
+                activePomoIndex = 0;
+                pomoSequence.forEach(t => t.remainingSec = t.durationSec);
+                pauseSequenceInternal();
+            }
+            renderPomodoroCards();
+        }
+
+        function removeSingleTimerCard(index) {
+            const wasRunning = Boolean(pomoInterval);
+            pauseSequenceInternal();
+
+            pomoSequence.splice(index, 1);
+            syncSequenceInputFromCurrentTimers();
+
+            if (pomoSequence.length === 0) {
+                activePomoIndex = 0;
+                pomoStoppedAtInstant = false;
+                renderPomodoroCards();
+                updatePlayPauseButtonUI();
+                showToast('Minuteur fermé');
+                return;
+            }
+
+            if (index < activePomoIndex) {
+                activePomoIndex = Math.max(0, activePomoIndex - 1);
+            } else if (activePomoIndex >= pomoSequence.length) {
+                activePomoIndex = Math.max(0, pomoSequence.length - 1);
+            }
+
+            renderPomodoroCards();
+            if (wasRunning) {
+                startSequenceInternal();
+            } else {
+                updatePlayPauseButtonUI();
+            }
+        }
+
+        function selectSpecificTimerCard(index) {
+            if (index < 0 || index >= pomoSequence.length) return;
+            activePomoIndex = index;
+            if (pomoSequence[activePomoIndex].remainingSec === 0) {
+                pomoSequence[activePomoIndex].remainingSec = pomoSequence[activePomoIndex].durationSec;
+            }
+            renderPomodoroCards();
+            updatePlayPauseButtonUI();
+        }
+
+        function toggleLoopSequence() {
+            pomoLoop = !pomoLoop;
+            const btn = document.getElementById('seqLoopBtn');
+            if (pomoLoop) {
+                btn.className = 'p-1.5 rounded-lg bg-indigo-600 text-white transition';
+                showToast('Boucle automatique activée');
+            } else {
+                btn.className = 'p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-400 transition';
+                showToast('Boucle automatique désactivée');
+            }
+        }
+
+        function updatePlayPauseButtonUI() {
+            const btn = document.getElementById('seqPlayPauseBtn');
+            if (!btn) return;
+            const isRunning = Boolean(pomoInterval);
+            const activeItem = pomoSequence[activePomoIndex];
+            const canResume = !isRunning && activeItem && (pomoStoppedAtInstant || activeItem.remainingSec < activeItem.durationSec);
+
+            if (isRunning) {
+                btn.className = 'px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold flex items-center gap-1.5 transition shadow-xs';
+                btn.innerHTML = `<i data-lucide="pause" class="w-3.5 h-3.5"></i><span>Pause</span>`;
+            } else if (canResume) {
+                btn.className = 'px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 transition shadow-xs ring-2 ring-emerald-400/50';
+                btn.innerHTML = `<i data-lucide="play" class="w-3.5 h-3.5"></i><span>Reprendre</span>`;
+            } else {
+                btn.className = 'px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 transition shadow-xs';
+                btn.innerHTML = `<i data-lucide="play" class="w-3.5 h-3.5"></i><span>Démarrer</span>`;
+            }
+            lucide.createIcons();
+        }
+
+        function formatCardDurationTitle(mins) {
+            const totalSecs = Math.round(mins * 60);
+            if (totalSecs < 60) return `${totalSecs} secondes`;
+            const wholeMins = Math.floor(totalSecs / 60);
+            const remSecs = totalSecs % 60;
+            if (remSecs === 0) return `${wholeMins} minute${wholeMins > 1 ? 's' : ''}`;
+            return `${wholeMins} min ${remSecs} s`;
+        }
+
+        function renderPomodoroCards() {
+            const container = document.getElementById('pomodoroCardsContainer');
+            if (!container) return;
+
+            let totalRemainingSecs = 0;
+            pomoSequence.forEach((item, idx) => {
+                if (idx >= activePomoIndex) totalRemainingSecs += item.remainingSec;
+            });
+
+            const remSummaryEl = document.getElementById('sequenceRemainingSummary');
+            if (remSummaryEl) {
+                if (pomoSequence.length === 0) {
+                    remSummaryEl.textContent = 'aucun minuteur actif';
+                } else {
+                    remSummaryEl.textContent = `reste ${formatHumanDurationFromSeconds(totalRemainingSecs)}`;
+                }
+            }
+
+            const badge = document.getElementById('headerMiniTimerBadge');
+            const activeItem = pomoSequence[activePomoIndex];
+            if (badge) {
+                if (activeItem) {
+                    badge.textContent = formatSecondsToMMSS(activeItem.remainingSec);
+                } else {
+                    badge.textContent = '--:--';
+                }
+            }
+
+            updateBrowserTabTitleAndFavicon();
+
+            if (pomoSequence.length === 0) {
+                container.innerHTML = `
+                    <div class="col-span-full py-4 px-4 rounded-xl border border-dashed border-neutral-800 text-center text-xs text-neutral-400">
+                        Aucun minuteur affiché. Cliquez sur un bouton préprogrammé (ex: <strong class="text-neutral-200">25 mins</strong> ou <strong class="text-neutral-200">25 + 5 mins</strong>) ou sur <strong class="text-neutral-200">Démarrer une séquence</strong>.
+                    </div>
+                `;
+                return;
+            }
+
+            let cumulativeWaitSec = 0;
+
+            container.innerHTML = pomoSequence.map((item, idx) => {
+                const mins = Math.floor(item.remainingSec / 60);
+                const secs = item.remainingSec % 60;
+                const isActive = idx === activePomoIndex;
+                const isDone = idx < activePomoIndex || item.remainingSec === 0;
+
+                let topSubtitle = '';
+                if (isActive) {
+                    topSubtitle = formatCardDurationTitle(item.durationMinutes);
+                } else if (idx > activePomoIndex) {
+                    const waitMins = Math.floor(cumulativeWaitSec / 60);
+                    if (waitMins >= 1) {
+                        topSubtitle = `dans ${waitMins} minute${waitMins > 1 ? 's' : ''}`;
+                    } else {
+                        topSubtitle = `dans ${cumulativeWaitSec} s`;
+                    }
+                } else {
+                    topSubtitle = 'terminé';
+                }
+
+                if (idx >= activePomoIndex) {
+                    cumulativeWaitSec += item.remainingSec;
+                }
+
+                let statusBadge = '';
+                if (isActive && pomoInterval) {
+                    statusBadge = '<span class="text-emerald-400 font-semibold">en cours</span>';
+                } else if (isActive && pomoStoppedAtInstant) {
+                    statusBadge = '<span class="text-amber-400 font-semibold">stoppé</span>';
+                }
+
+                return `
+                    <div class="flex flex-col select-none">
+                        <span class="text-[11px] text-neutral-400 mb-1 truncate">${topSubtitle}</span>
+                        <div
+                            onclick="selectSpecificTimerCard(${idx})"
+                            class="cursor-pointer rounded-xl border ${isActive ? 'border-neutral-400 bg-[#2c2c2c] ring-2 ring-indigo-500/60' : 'border-neutral-700/80 bg-[#242424] opacity-85 hover:opacity-100'} px-3 py-3 flex items-baseline justify-center gap-1 shadow-inner transition"
+                            title="Cliquer pour cibler ce minuteur"
+                        >
+                            <span class="text-4xl sm:text-5xl font-bold tracking-tight ${isActive ? 'text-white' : isDone ? 'text-neutral-500' : 'text-neutral-300'}">
+                                ${mins}
+                            </span>
+                            <span class="text-xl sm:text-2xl font-bold ${isActive ? 'text-neutral-200' : 'text-neutral-500'}">
+                                ${String(secs).padStart(2, '0')}
+                            </span>
+                        </div>
+                        <div class="flex items-center justify-between px-1 pt-1 text-[11px]">
+                            <span class="text-amber-400 flex items-center gap-1">
+                                🔔 ${statusBadge}
+                            </span>
+                            <button
+                                onclick="event.stopPropagation(); removeSingleTimerCard(${idx})"
+                                class="text-emerald-500 hover:text-emerald-400 hover:underline font-medium"
+                            >
+                                fermer
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function applyDarkModeUI() {
+            const htmlEl = document.documentElement;
+            const icon = document.getElementById('darkModeIcon');
+            const label = document.getElementById('darkModeLabel');
+
+            if (appState.darkMode) {
+                htmlEl.classList.add('dark');
+                if (icon) icon.setAttribute('data-lucide', 'sun');
+                if (label) label.textContent = 'Mode Jour';
+            } else {
+                htmlEl.classList.remove('dark');
+                if (icon) icon.setAttribute('data-lucide', 'moon');
+                if (label) label.textContent = 'Mode Nuit';
+            }
+            lucide.createIcons();
+        }
+
+        function toggleDarkMode() {
+            appState.darkMode = !appState.darkMode;
+            saveState(appState.darkMode ? 'Mode Nuit activé' : 'Mode Jour activé');
+            applyDarkModeUI();
+        }
+
+        function updateCurrentTimeLine() {
+            const now = new Date();
+            const hours = now.getHours();
+            const mins = now.getMinutes();
+            const totalMinutes = hours * 60 + mins;
+            const topPx = (totalMinutes / 15) * SLOT_HEIGHT;
+
+            const indicator = document.getElementById('currentTimeIndicator');
+            const label = document.getElementById('currentTimeLabel');
+            if (indicator && label) {
+                indicator.style.top = `${topPx}px`;
+                label.textContent = `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+            }
+        }
+
+        function scrollToTime(slotIndex) {
+            const container = document.getElementById('timelineScrollArea');
+            if (!container) return;
+            const targetPx = Math.max(0, (slotIndex - 2) * SLOT_HEIGHT);
+            container.scrollTo({ top: targetPx, behavior: 'smooth' });
+        }
+
+        function scrollToCurrentTime() {
+            const now = new Date();
+            const slot = Math.floor((now.getHours() * 60 + now.getMinutes()) / 15);
+            scrollToTime(slot);
+        }
+
+        /********************************************************************
+         * 10. INITIALISATION AU CHARGEMENT
+         ********************************************************************/
+        window.onload = function () {
+            const dateOpts = { weekday: 'long', day: 'numeric', month: 'long' };
+            const dateStr = new Date().toLocaleDateString('fr-FR', dateOpts);
+            document.getElementById('currentDateBadge').textContent = dateStr.charAt(0).toUpperCase() + dateStr.slice(1);
+
+            applyDarkModeUI();
+            applySidebarState();
+            applyPomodoroDrawerState();
+            initSoundSettingsUI();
+            updateSequencePreviewTotal();
+            applyCustomSequence(false);
+
+            buildTimelineGrid();
+            renderWeeklyGoals();
+            renderModules();
+            renderScheduledEvents();
+            updateCurrentTimeLine();
+
+            const scrollArea = document.getElementById('timelineScrollArea');
+            if (scrollArea) {
+                scrollArea.addEventListener('scroll', () => {
+                    if (pointerDragState && pointerDragState.active) {
+                        updatePointerDragTargetSlot(pointerDragState.lastClientX, pointerDragState.lastClientY);
+                    }
+                }, { passive: true });
+            }
+
+            setTimeout(() => scrollToTime(34), 100);
+            setInterval(updateCurrentTimeLine, 30000);
+        };
+    </script>
+</body>
+</html>
